@@ -1,0 +1,1 @@
+{"name":"liveqr-0123456789abcdef","main":"./index.js","compatibility_date":"2025-03-10","workers_dev":true,"d1_databases":[{"binding":"DB","database_name":"liveqr-0123456789abcdef","database_id":"local-db"}],"assets":{"directory":"./dist","binding":"ASSETS"}}

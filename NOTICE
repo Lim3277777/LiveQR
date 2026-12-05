@@ -1,0 +1,19 @@
+LiveQR / 活码台
+
+The web component includes work from xxnuo/serverless-qrcode-hub,
+distributed under Apache License 2.0.
+Upstream reference: https://github.com/xxnuo/serverless-qrcode-hub/tree/e6d07039e7fed472511c8125a1a4c0b829b75ba0
+This distribution integrates the web component with a native macOS client,
+ships custom web icons, and generates Cloudflare deployment configuration.
+The Worker includes changes to schema migration, date validation, and updates that preserve existing QR images.
+
+Bundled web libraries:
+  Tailwind CSS — Tailwind Labs, MIT (licenses/tailwindcss.txt)
+  daisyUI — Pouya Saadeghi, MIT (licenses/daisyui.txt)
+  QR Code Styling — Denys Kozak, MIT (licenses/qr-code-styling.txt)
+  QR Code Generator — Kazuhiko Arase, MIT (licenses/qrcode-generator.txt)
+  ZXing JS — Apache-2.0 (licenses/zxing.txt)
+
+The build bundles Node.js with its license and installs Wrangler and its
+runtime dependencies from Publisher/package-lock.json. Their distributed
+license files are retained alongside the installed dependencies.

@@ -1,0 +1,19 @@
+name: 源码检查
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: 检查 Swift
+        run: xcrun swiftc -target "$(uname -m)-apple-macos14.0" -typecheck -parse-as-library *.swift
+      - name: 检查发布脚本和网页脚本
+        run: |
+          zsh -n build.sh
+          node --check Resources/publish.mjs
+          node --input-type=module --check < Resources/Web/index.js
+          node -e "new (Object.getPrototypeOf(async function(){}).constructor)(require('fs').readFileSync('Resources/update-poster.js','utf8'))"
+      - name: 验证固定码和数据库升级
+        run: node --experimental-sqlite --test Tests/worker.test.mjs

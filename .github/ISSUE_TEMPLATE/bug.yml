@@ -1,0 +1,23 @@
+name: 报告问题
+description: 说明怎样重现问题。
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: 使用环境
+      placeholder: macOS 版本、活码台版本、国内或国外
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 操作步骤
+      description: 请用测试数据，遮住二维码和账号信息。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期和实际结果
+    validations:
+      required: true
