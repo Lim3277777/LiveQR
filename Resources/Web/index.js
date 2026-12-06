@@ -84,33 +84,22 @@ function errorResponse(error) {
   return json({ error: message, code }, status);
 }
 
-function getSessionSecret(env) {
-  return env.SESSION_SECRET || env.PASSWORD || 'serverless-qrcode-hub';
+function authConfigured(env) {
+  return typeof env.PASSWORD === 'string' && env.PASSWORD.trim().length > 0;
 }
 
-function toBase64Url(buffer) {
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
-async function hmac(value, secret) {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value));
-  return toBase64Url(signature);
+async function sessionKey(env) {
+  const material = env.SESSION_SECRET || env.PASSWORD;
+  return crypto.subtle.importKey('raw', new TextEncoder().encode(material),
+    {name:'HMAC', hash:'SHA-256'}, false, ['sign','verify']);
 }
 
 async function createSessionToken(env) {
-  return hmac('admin-session', getSessionSecret(env));
+  const expires = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE;
+  const payload = `v2.${expires}.${crypto.randomUUID()}`;
+  const signature = await crypto.subtle.sign('HMAC', await sessionKey(env), new TextEncoder().encode(payload));
+  const encoded = Array.from(new Uint8Array(signature), b => b.toString(16).padStart(2, '0')).join('');
+  return payload + '.' + encoded;
 }
 
 function getCookieValue(cookieHeader, name) {
@@ -128,25 +117,20 @@ function getCookieValue(cookieHeader, name) {
 }
 
 async function verifyAuthCookie(request, env) {
-  const currentToken = getCookieValue(request.headers.get('Cookie') || '', SESSION_COOKIE);
-  if (!currentToken) {
-    return false;
-  }
-  const expectedToken = await createSessionToken(env);
-  return currentToken === expectedToken;
+  if (!authConfigured(env)) return false;
+  const token = getCookieValue(request.headers.get('Cookie') || '', SESSION_COOKIE);
+  const parts = /^(v2\.(\d{10,11})\.[0-9a-f-]{36})\.([0-9a-f]{64})$/.exec(token);
+  if (!parts) return false;
+  const now = Math.floor(Date.now() / 1000);
+  const expires = Number(parts[2]);
+  if (expires <= now || expires > now + SESSION_MAX_AGE) return false;
+  const signature = Uint8Array.from(parts[3].match(/../g), pair => parseInt(pair, 16));
+  return crypto.subtle.verify('HMAC', await sessionKey(env), signature, new TextEncoder().encode(parts[1]));
 }
 
-async function setAuthCookie(env) {
-  const token = await createSessionToken(env);
-  return {
-    'Set-Cookie': `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MAX_AGE}`,
-  };
-}
-
-function clearAuthCookie() {
-  return {
-    'Set-Cookie': `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`,
-  };
+function authCookie(url, token, age) {
+  const local = url.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+  return {'Set-Cookie': `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${local ? '' : '; Secure'}`};
 }
 
 function getChinaDate(dayOffset = 0) {
@@ -917,10 +901,11 @@ async function handleApi(request, env, ctx, url, path) {
     }
     try {
       const body = await readRequestJson(request);
-      if (String(body.password || '') !== String(env.PASSWORD || '')) {
+      if (!authConfigured(env)) throw new AppError('服务尚未配置管理密码。', 503, 'AUTH_NOT_CONFIGURED');
+      if (body?.password !== env.PASSWORD) {
         throw new AppError('密码错误，请重试', 401, 'UNAUTHORIZED');
       }
-      return json({ success: true, supportsRename: true }, 200, await setAuthCookie(env));
+      return json({ success: true, supportsRename: true }, 200, authCookie(url, await createSessionToken(env), SESSION_MAX_AGE));
     } catch (error) {
       return errorResponse(error);
     }
@@ -930,7 +915,7 @@ async function handleApi(request, env, ctx, url, path) {
     if (request.method !== 'POST') {
       return json({ error: 'Method Not Allowed' }, 405);
     }
-    return json({ success: true }, 200, clearAuthCookie());
+    return json({ success: true }, 200, authCookie(url, '', 0));
   }
 
   if (path === 'api/session') {

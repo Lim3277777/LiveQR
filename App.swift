@@ -383,6 +383,18 @@ private struct LibraryView: View {
                 }
                 Button("更换群码…"){panel = .edit(g,false,"")}
             }
+            if let poster {
+                verification(g, url:poster) {
+                    runCheck(g, url:poster) {
+                        guard let target = try await PosterCapture.publishedTarget(poster.absoluteString) else {
+                            throw Problem("无法从草料页面读取群码。")
+                        }
+                        guard target == g.target else {
+                            throw Problem("固定码显示的群邀请与本机记录不一致。")
+                        }
+                    }
+                }
+            }
             Text(notice).font(.caption).foregroundStyle(.secondary).frame(height:13)
         }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity)
     }
@@ -429,19 +441,8 @@ private struct LibraryView: View {
                     publishedActions(url, name:g.name)
                     Button("更换群码…") { panel = .edit(g,true,"") }
                 }
-                if let check = checks[url], check.target == g.target {
-                    switch check.status {
-                    case .checking:
-                        HStack { ProgressView().controlSize(.small); Text("正在核对固定码…") }
-                    case .verified:
-                        Label("固定码已核对", systemImage:"checkmark.circle").foregroundStyle(.secondary)
-                    case .failed(let reason):
-                        HStack {
-                            Text("已保存，核对未通过").help(reason)
-                            Button("重新核对") { if let hub = lib.hub { verify(g, path:g.path, hub:hub) } }
-                        }
-                        Text(reason).font(.caption).foregroundStyle(.secondary)
-                    }
+                if let hub = lib.hub {
+                    verification(g, url:url) { verify(g, path:g.path, hub:hub) }
                 }
             } else {
                 HStack {
@@ -454,14 +455,38 @@ private struct LibraryView: View {
             Text(notice).font(.caption).foregroundStyle(.secondary).frame(height:13)
         }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity)
     }
+    @ViewBuilder private func verification(_ group: GroupCode, url: URL, action: @escaping () -> Void) -> some View {
+        if let check = checks[url], check.target == group.target {
+            switch check.status {
+            case .checking:
+                HStack { ProgressView().controlSize(.small); Text("正在核对…") }
+            case .verified:
+                HStack {
+                    Label("已核对", systemImage:"checkmark.circle")
+                    Button("再次核对", action:action)
+                }
+            case .failed(let reason):
+                VStack {
+                    Text(reason).font(.caption).textSelection(.enabled)
+                    Button("重新核对", action:action)
+                }
+            }
+        } else {
+            Button("核对固定码", action:action)
+        }
+    }
     private func verify(_ group:GroupCode, path:String, hub:Hub) {
-        let url = hub.root.appendingPathComponent(path)
+        runCheck(group, url:hub.root.appendingPathComponent(path)) {
+            try await hub.verifyPoster(path:path, target:group.target)
+        }
+    }
+    private func runCheck(_ group:GroupCode, url:URL, read: @escaping () async throws -> Void) {
         let check = PosterCheck(target:group.target, status:.checking)
         checks[url] = check
         Task { @MainActor in
             let result: PosterStatus
             do {
-                try await hub.verifyPoster(path:path, target:group.target)
+                try await read()
                 result = .verified
             } catch { result = .failed(error.localizedDescription) }
             if checks[url]?.id == check.id { checks[url]?.status = result }

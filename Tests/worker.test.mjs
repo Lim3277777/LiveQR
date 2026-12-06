@@ -73,3 +73,30 @@ test('dates, rename, image replacement, and the original printed URL', async () 
     assert.match(await page.text(), /src="image-B"/);
   } finally { site.sqlite.close(); }
 });
+
+test('admin sessions require configuration and expire on the server', async t => {
+  const env = { PASSWORD: 'test-only-password' };
+  function request(path, method, settings, body, cookie) {
+    const req = new Request('https://example.org/api/' + path,
+      { method, headers:cookie ? {cookie} : {}, body:body && JSON.stringify(body) });
+    return worker.fetch(req, settings, {});
+  }
+  const login = (settings, password) => request('login','POST',settings,{password});
+  const session = (settings, cookie) => request('session','GET',settings,null,cookie);
+  const unconfigured = await login({}, '');
+  assert.equal(unconfigured.status, 503);
+  assert.equal(unconfigured.headers.get('set-cookie'), null);
+  assert.equal((await login(env, 'incorrect')).status, 401);
+  const first = await login(env, env.PASSWORD);
+  const header = first.headers.get('set-cookie');
+  assert.match(header, /; Secure/);
+  assert.match(header, /; HttpOnly/);
+  assert.match(header, /SameSite=Strict/);
+  const cookie = header.split(';')[0];
+  assert.notEqual((await login(env, env.PASSWORD)).headers.get('set-cookie'), header);
+  assert.equal((await session(env,cookie)).status, 200);
+  assert.equal((await session({},cookie)).status, 401);
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now + 24*60*60*1000);
+  assert.equal((await session(env,cookie)).status, 401);
+});

@@ -4,6 +4,14 @@ import Vision
 
 // A downloaded code may belong to another group. Match its published image
 // against the invitation already held by this Mac before saving the association.
+private final class PosterRedirectGuard: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(request.url.map(PosterCapture.trustedEndpoint) == true ? request : nil)
+    }
+}
+
 enum PosterCapture {
     static func publishedImage(in html:String, relativeTo base:URL)->URL? {
         let tag = #"<meta\b[^>]*\bproperty\s*=\s*["']og:image["'][^>]*>"#
@@ -31,8 +39,13 @@ enum PosterCapture {
         let image:URL
         let target:String
     }
+    static func trustedEndpoint(_ url:URL) -> Bool {
+        guard url.scheme == "https", url.user == nil, url.password == nil,
+              url.port == nil || url.port == 443, let host = url.host?.lowercased() else { return false }
+        return CaoLiao.isPublicHost(host) || host == "cli.im" || host.hasSuffix(".cli.im") || host.hasSuffix(".clewm.net")
+    }
     static func trustedImage(_ url:URL)->Bool {
-        guard url.scheme=="https", url.user==nil,url.password==nil, let host=url.host?.lowercased() else{return false}
+        guard trustedEndpoint(url), let host=url.host?.lowercased() else{return false}
         return host.hasSuffix(".clewm.net") || host.hasSuffix(".cli.im")
     }
     private static func load(_ url:URL, limit:Int) async throws ->Data {
@@ -40,7 +53,9 @@ enum PosterCapture {
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForRequest=12
         config.timeoutIntervalForResource=24
-        let session=URLSession(configuration:config)
+        guard trustedEndpoint(url) else { throw Problem("草料链接地址无效。") }
+        config.httpShouldSetCookies = false
+        let session=URLSession(configuration:config, delegate:PosterRedirectGuard(), delegateQueue:nil)
         defer {session.finishTasksAndInvalidate()}
         let (bytes,response)=try await session.bytes(from:url)
         guard let http=response as? HTTPURLResponse,(200..<300).contains(http.statusCode),http.expectedContentLength<=limit else {throw Problem("草料页面暂时无法读取。")}
@@ -56,7 +71,10 @@ enum PosterCapture {
         return try QR.read(try await load(image,limit:16_000_000))
     }
     static func publication(_ code:String) async throws ->Publication? {
-        guard let url=URL(string:code),let host=url.host?.lowercased(),CaoLiao.isPublicHost(host) else{return nil}
+        guard var link=URLComponents(string:code),let host=link.host?.lowercased(),CaoLiao.isPublicHost(host) else{return nil}
+        // Older printed codes may encode HTTP; fetch the same official path over TLS.
+        if link.scheme == "http" && (link.port == nil || link.port == 80) { link.scheme="https"; link.port=nil }
+        guard let url=link.url, trustedEndpoint(url) else { throw Problem("草料链接地址无效。") }
         let data=try await load(url,limit:1_500_000)
         guard let html=String(data:data,encoding:.utf8), let image=publishedImage(in:html,relativeTo:url) else{return nil}
         let pattern = #"<meta\s+property=["']og:title["']\s+content=["']([^"']*)["']"#

@@ -44,6 +44,10 @@ struct DomesticRecord: Codable {
 enum CaoLiao {
     static let create=URL(string:"https://cli.im/img")!
     static let manage=URL(string:"https://console.cli.im/")!
+    static func isUploadPage(_ url:URL) -> Bool {
+        url.scheme == "https" && ["cli.im","console.cli.im"].contains(url.host?.lowercased()) &&
+        url.user == nil && url.password == nil && (url.port == nil || url.port == 443)
+    }
     static func isPublicHost(_ host:String)->Bool {
         let allowed=["qr61.cn","qr71.cn","qr14.cn","clewm.net"]
         return allowed.contains { host == $0 || host.hasSuffix("."+$0) } && !host.contains("static")
@@ -82,8 +86,11 @@ private struct CaoLiaoWebView:NSViewRepresentable {
         var destinations:[ObjectIdentifier:URL]=[:]
         init(_ u:URL,_ callback:@escaping(URL)->Void){upload=u;didDownload=callback}
         func webView(_ webView:WKWebView,runOpenPanelWith parameters:WKOpenPanelParameters,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping ([URL]?)->Void){
-            let source=frame.request.url?.host?.lowercased() ?? ""
-            if source=="cli.im", frame.request.url?.path=="/img" { completionHandler([upload]); return }
+            guard let page = webView.url, let origin = frame.request.url,
+                  CaoLiao.isUploadPage(page), CaoLiao.isUploadPage(origin),
+                  page.host == origin.host else { completionHandler(nil); return }
+            let source=origin.host?.lowercased() ?? ""
+            if frame.isMainFrame, source=="cli.im", page.path=="/img", origin.path=="/img" { completionHandler([upload]); return }
             if source=="cli.im" || source=="console.cli.im" {
                 let alert=NSAlert();alert.messageText="上传当前群的二维码？"
                 alert.addButton(withTitle:"使用当前群码");alert.addButton(withTitle:"选择其他图片…");alert.addButton(withTitle:"取消")
@@ -223,7 +230,7 @@ struct DomesticPublishing:View{
         .onDisappear { try? FileManager.default.removeItem(at:upload.deletingLastPathComponent()) }
     }
     @MainActor private func advanceCreation() async {
-        guard !web.isLoading, web.url?.host=="cli.im",web.url?.path=="/img",
+        guard !web.isLoading, let page=web.url, CaoLiao.isUploadPage(page), page.host=="cli.im",page.path=="/img",
               web.url?.query?.contains("enterUrl=") != true else {return}
         if Date().timeIntervalSince(stageStarted)>35 {showWebsite=true;status="请在草料中继续。";return}
         let result=try? await web.callAsyncJavaScript(#"""
