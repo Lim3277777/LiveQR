@@ -10,7 +10,8 @@ import WebKit
         config.websiteDataStore = .default()
         return WKWebView(frame:CGRect(x:0,y:0,width:800,height:540),configuration:config)
     }
-    private let probe=CaoLiaoAccount.browser()
+    private lazy var probe=CaoLiaoAccount.browser()
+    private var lastSuccessfulCheck: Date?
     var label:String {
         switch state {
         case .connected(let name):return name
@@ -20,10 +21,11 @@ import WebKit
     }
     var connected:Bool { if case .connected = state {return true};return false }
 
-    func refresh() async {
-        guard !checking else {return}
+    func refresh(ifStale: Bool = false) async {
+        if ifStale, let lastSuccessfulCheck, Date().timeIntervalSince(lastSuccessfulCheck) < 60 { return }
+        guard !Task.isCancelled, !checking else {return}
         checking=true
-        defer {checking=false}
+        defer { checking=false; if Task.isCancelled { probe.stopLoading() } }
         var request=URLRequest(url:CaoLiao.create)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         probe.load(request)
@@ -45,9 +47,9 @@ import WebKit
                 })()
                 """#
             guard let result=(try? await probe.evaluateJavaScript(script)) as? String,!result.isEmpty else{continue}
-            if result != "guest" { state = .connected(result);return }
+            if result != "guest" { guard !Task.isCancelled else {return}; lastSuccessfulCheck=Date(); state = .connected(result);return }
             if guestSince==nil { guestSince=Date() }
-            if let guestSince,Date().timeIntervalSince(guestSince)>1.5 {state = .signedOut;return}
+            if let guestSince,Date().timeIntervalSince(guestSince)>1.5 {guard !Task.isCancelled else {return}; lastSuccessfulCheck=Date(); state = .signedOut;return}
         }
         if !Task.isCancelled {state = .offline}
     }

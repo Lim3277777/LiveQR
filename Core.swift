@@ -11,6 +11,24 @@ struct Problem: LocalizedError {
 enum QR {
     private static let context = CIContext()
     static func image(_ text: String) throws -> NSImage {
+        let cg = try bitmap(text, pixels: 1024)
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+    private static let previews: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.totalCostLimit = 16 * 1024 * 1024
+        return cache
+    }()
+    static func cachedPreview(_ text: String) -> CGImage? {
+        previews.object(forKey: text as NSString)
+    }
+    static func preview(_ text: String) throws -> CGImage {
+        if let ready = cachedPreview(text) { return ready }
+        let bitmap = try bitmap(text, pixels: 384)
+        previews.setObject(bitmap, forKey: text as NSString, cost: bitmap.bytesPerRow * bitmap.height)
+        return bitmap
+    }
+    private static func bitmap(_ text: String, pixels: CGFloat) throws -> CGImage {
         guard let bytes = text.data(using: .utf8), !bytes.isEmpty,
               let filter = CIFilter(name: "CIQRCodeGenerator") else { throw Problem("二维码内容为空。") }
         filter.setValue(bytes, forKey: "inputMessage")
@@ -18,10 +36,10 @@ enum QR {
         guard let code = filter.outputImage else { throw Problem("这段内容太长，无法生成二维码。") }
         let padded = code.extent.insetBy(dx: -4, dy: -4)
         let white = CIImage(color: .white).cropped(to: padded)
-        let scale = max(4, floor(1024 / padded.width))
+        let scale = max(1, floor(pixels / padded.width))
         let result = code.composited(over: white).transformed(by: .init(scaleX: scale, y: scale))
         guard let cg = context.createCGImage(result, from: result.extent) else { throw Problem("无法绘制二维码。") }
-        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        return cg
     }
     static func png(_ text: String) throws -> Data {
         let img = try image(text)
