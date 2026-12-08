@@ -103,6 +103,7 @@ private struct LibraryView: View {
     @AppStorage("domesticExcluded") private var domesticExcluded = Data()
     @AppStorage("overseasExcluded") private var overseasExcluded = Data()
     private func excluded(_ data: Data) -> Set<String> { (try? JSONDecoder().decode(Set<String>.self, from:data)) ?? [] }
+    @State private var importingNewImage = false
     @State private var hover = false
     private var detailChoice:Choice? { selecting ? (checked.count==1 ? checked.first : nil) : selection }
     private var current: GroupCode? {
@@ -151,8 +152,11 @@ private struct LibraryView: View {
                     if domestic { panel = .account } else { pendingPublish = nil; panel = .connect }
                 } label: {
                     HStack {
-                        Image(systemName: domestic ? "person.crop.circle" : "icloud")
-                        Text(domestic ? "草料账号" : "Cloudflare 连接")
+                        Image(systemName: domestic && account.connected ? "person.crop.circle.badge.checkmark" : (domestic ? "person.crop.circle" : "icloud"))
+                        VStack(alignment:.leading, spacing:2) {
+                            Text(domestic ? "草料账号" : "Cloudflare 连接")
+                            if domestic { Text(account.statusLabel).font(.caption) }
+                        }
                         Spacer()
                         Image(systemName:"chevron.right").font(.caption2)
                     }.padding(12).contentShape(Rectangle())
@@ -169,7 +173,7 @@ private struct LibraryView: View {
                     VStack(spacing:16) {
                         BrandMark().frame(width:112,height:112)
                         Text("添加微信群二维码").font(.title2.weight(.semibold))
-                        Button("选择群码截图…") { chooseNew() }.buttonStyle(.borderedProminent).controlSize(.large)
+                        Button("选择群码截图…") { importingNewImage = true }.buttonStyle(.borderedProminent).controlSize(.large)
                     }.padding(36).frame(maxWidth:.infinity,maxHeight:.infinity)
                 }
             }.overlay { if hover { RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary,style:StrokeStyle(lineWidth:3,dash:[7])).padding(10).allowsHitTesting(false) } }
@@ -193,6 +197,11 @@ private struct LibraryView: View {
     private var presented: some View {
         navigation.frame(minWidth:690,minHeight:450)
         .disabled(busy).overlay { if busy { ProgressView().padding(16).background(.regularMaterial,in:RoundedRectangle(cornerRadius:12)) } }
+        .fileImporter(isPresented:$importingNewImage, allowedContentTypes:[.image]) { result in
+            do { start(try Importer.image(result.get())) }
+            catch let error as CocoaError where error.code == .userCancelled { return }
+            catch { lib.problem = error.localizedDescription }
+        }
         .sheet(item:$panel,content:sheetContent)
         .alert("活码台", isPresented:Binding(get:{lib.problem != nil},set:{if !$0 { lib.problem = nil }})) { Button("好", role:.cancel) {} } message:{ Text(lib.problem ?? "") }
         .alert(deletion.count == 1 ? "删除「" + (deletion.first.map(name) ?? "") + "」？" : "删除选中的 \(deletion.count) 个二维码？",
@@ -260,7 +269,14 @@ private struct LibraryView: View {
     }
     @ViewBuilder private func sheetContent(_ p:Panel)->some View {
             switch p {
-            case .account: CaoLiaoAccountSheet(account:account)
+            case .account:
+                let selected = current
+                let published = selected.flatMap { cn.record($0.path)?.poster } != nil
+                CaoLiaoAccountSheet(account: account, groupName: selected?.name,
+                                    actionTitle: selected == nil ? "新建群活码" : (published ? "更换群码…" : "发布二维码…")) {
+                    if let selected, !published { openDomestic(selected, CaoLiao.create) }
+                    else { panel = .edit(selected, false, "") }
+                }
             case let .domestic(group,url,file):
                 DomesticPublishing(group:group,initial:url,upload:file,existingPoster:cn.record(group.path)?.poster,previousTarget:cn.record(group.path)?.group.target){ entry in
                     let same=cn.record(group.path)?.group.target == group.target
@@ -513,9 +529,6 @@ private struct LibraryView: View {
         do { try QR.png(url.absoluteString).write(to:dest, options:.atomic); notice = "二维码已保存" } catch { lib.problem = error.localizedDescription }
     }
     private func start(_ text:String) { panel = .edit(nil,false,text) }
-    private func chooseNew() {
-        do { if let text = try Importer.file() { start(text) } } catch { lib.problem = error.localizedDescription }
-    }
     private func importDrop(_ provider:NSItemProvider) {
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             provider.loadDataRepresentation(forTypeIdentifier:UTType.fileURL.identifier) { data,_ in
@@ -538,6 +551,11 @@ private struct LibraryView: View {
 }
 
 enum Importer {
+    static func image(_ url:URL) throws -> String {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        return try QR.read(Data(contentsOf:url))
+    }
     @MainActor static func file() throws -> String? {
         let p = NSOpenPanel(); p.allowedContentTypes = [.image]; p.prompt = "识别群码"
         guard p.runModal() == .OK, let url = p.url else { return nil }
@@ -557,6 +575,8 @@ private struct Editor: View {
     let old:GroupCode?
     let online:Bool
     let commit:(GroupCode) async throws -> Void
+    @FocusState private var nameFocused: Bool
+    @State private var choosingImage = false
     @State private var name:String
     @State private var target:String
     @State private var message = ""
@@ -569,6 +589,7 @@ private struct Editor: View {
         VStack(alignment:.leading, spacing:16) {
             Text(old == nil ? "新建群活码" : "更换群码").font(.title2.bold())
             TextField("群名称",text:$name).textFieldStyle(.roundedBorder).accessibilityLabel("群名称")
+                .focused($nameFocused)
             HStack(spacing:15) {
                 ZStack {
                     RoundedRectangle(cornerRadius:10).fill(target.isEmpty ? Color.secondary.opacity(0.08) : .white)
@@ -577,7 +598,7 @@ private struct Editor: View {
                     } else { BrandMark().frame(width:64,height:64) }
                 }.frame(width:90,height:90)
                 VStack(alignment:.leading,spacing:9) {
-                    Button("选择群码截图…") { load { try Importer.file() } }
+                    Button("选择群码截图…") { choosingImage = true }
                     Button("从剪贴板粘贴") { load { try Importer.paste() } }
                 }
             }
@@ -599,9 +620,20 @@ private struct Editor: View {
                 }.keyboardShortcut(.defaultAction).disabled(target.isEmpty || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
         }.padding(24).frame(width:410).disabled(busy).interactiveDismissDisabled(busy)
+        .defaultFocus($nameFocused, true)
+        .onAppear { nameFocused = true }
+        .fileImporter(isPresented:$choosingImage, allowedContentTypes:[.image]) { result in
+            load { try Importer.image(result.get()) }
+        }
+        .onChange(of:choosingImage) { _, open in
+            if !open { nameFocused = true }
+        }
     }
     private func load(_ block:() throws -> String?) {
-        do { if let text = try block() {target = text; message = ""} } catch {message = error.localizedDescription}
+        defer { nameFocused = true }
+        do { if let text = try block() { target = text; message = "" } }
+        catch let error as CocoaError where error.code == .userCancelled { return }
+        catch { message = error.localizedDescription }
     }
 }
 

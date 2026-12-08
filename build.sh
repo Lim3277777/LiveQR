@@ -61,8 +61,8 @@ cat > "$dest/Contents/Info.plist" <<'PLIST'
 <key>LSItemContentTypes</key><array><string>public.image</string></array>
 </dict></array>
 <key>CFBundleIconFile</key><string>MonoIcon</string>
-<key>CFBundleShortVersionString</key><string>1.6.4</string>
-<key>CFBundleVersion</key><string>12</string>
+<key>CFBundleShortVersionString</key><string>1.6.5</string>
+<key>CFBundleVersion</key><string>13</string>
 <key>NSDownloadsFolderUsageDescription</key><string>自动识别下载的草料活码，并归入对应的群。</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>

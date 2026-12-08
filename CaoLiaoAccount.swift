@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 
 @MainActor final class CaoLiaoAccount: ObservableObject {
-    enum State: Equatable { case checking, signedOut, connected(String), offline }
+    enum State: Equatable { case checking, signedOut, connected(String?), offline }
     @Published private(set) var state:State = .checking
     private var checking=false
     static func browser() -> WKWebView {
@@ -12,11 +12,12 @@ import WebKit
     }
     private lazy var probe=CaoLiaoAccount.browser()
     private var lastSuccessfulCheck: Date?
-    var label:String {
+    var statusLabel: String {
         switch state {
-        case .connected(let name):return name
-        case .signedOut:return "微信登录草料"
-        default:return "草料账号"
+        case .connected: return "已登录"
+        case .signedOut: return "未登录"
+        case .checking: return "正在检查…"
+        case .offline: return "暂时无法验证"
         }
     }
     var connected:Bool { if case .connected = state {return true};return false }
@@ -47,7 +48,7 @@ import WebKit
                 })()
                 """#
             guard let result=(try? await probe.evaluateJavaScript(script)) as? String,!result.isEmpty else{continue}
-            if result != "guest" { guard !Task.isCancelled else {return}; lastSuccessfulCheck=Date(); state = .connected(result);return }
+            if result != "guest" { guard !Task.isCancelled else {return}; lastSuccessfulCheck=Date(); state = .connected(result == "已连接草料" ? nil : result);return }
             if guestSince==nil { guestSince=Date() }
             if let guestSince,Date().timeIntervalSince(guestSince)>1.5 {guard !Task.isCancelled else {return}; lastSuccessfulCheck=Date(); state = .signedOut;return}
         }
@@ -67,6 +68,9 @@ private struct AccountPage:NSViewRepresentable {
 
 struct CaoLiaoAccountSheet:View {
     @ObservedObject var account:CaoLiaoAccount
+    let groupName: String?
+    let actionTitle: String
+    let nextAction: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var signIn=false
     @State private var refreshing=false
@@ -74,38 +78,54 @@ struct CaoLiaoAccountSheet:View {
     var body:some View {
         VStack(spacing:0) {
             HStack {
+                if signIn || manage {
+                    Button { signIn = false; manage = false } label: { Image(systemName:"chevron.left") }
+                        .accessibilityLabel("返回账号")
+                }
                 Text("草料账号").font(.headline)
                 Spacer()
                 Button("完成"){dismiss()}.keyboardShortcut(.cancelAction)
             }.padding()
             Divider()
             if signIn || manage {
-                AccountPage(url:manage ? CaoLiao.manage : URL(string:"https://user.cli.im/login")!).frame(minWidth:680,minHeight:440)
+                AccountPage(url:manage ? CaoLiao.manage : URL(string:"https://user.cli.im/login")!)
+                    .id(manage).frame(minWidth:680,minHeight:440)
             } else {
                 VStack(spacing:16) {
                     Image(systemName:account.connected ? "person.crop.circle.badge.checkmark" : "person.crop.circle")
                         .font(.system(size:38)).foregroundStyle(.secondary)
-                    if refreshing {ProgressView().controlSize(.small)}
-                    else if account.connected {
-                        Text(account.label).font(.headline)
-                        Button("打开草料后台"){manage=true}
+                    Text(account.statusLabel).font(.headline)
+                    if account.connected {
+                        if case .connected(let identifier?) = account.state {
+                            Text(identifier).foregroundStyle(.secondary)
+                        }
+                        if let groupName { Text(groupName).lineLimit(1).truncationMode(.middle) }
+                        HStack {
+                            Button(actionTitle, action:nextAction).buttonStyle(.borderedProminent)
+                            Button("打开草料后台"){manage=true}
+                        }
+                    } else if refreshing || account.state == .checking {
+                        ProgressView().controlSize(.small)
+                    } else if account.state == .offline {
+                        Button("重新检查"){ Task { refreshing=true; await account.refresh(); refreshing=false } }
                     } else {
                         Button("微信登录"){signIn=true}.buttonStyle(.borderedProminent)
                     }
-                    if account.state == .offline && !refreshing {Button("重新连接"){Task { await account.refresh() }}}
-                }.frame(width:380,height:190)
+                }.padding(.horizontal,20).frame(width:380,height:235)
             }
         }
         .task {
             refreshing=true;await account.refresh();refreshing=false
-            if account.state == .signedOut {signIn=true}
+        }
+        .onChange(of:manage) { _, open in
+            if !open { Task { await account.refresh() } }
         }
         .task(id:signIn) {
             guard signIn else{return}
             while !Task.isCancelled {
                 do {try await Task.sleep(for:.seconds(4))} catch {return}
                 await account.refresh()
-                if account.connected {dismiss();return}
+                if account.connected { signIn=false;return }
             }
         }
     }
