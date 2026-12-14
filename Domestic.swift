@@ -21,6 +21,17 @@ struct DomesticRecord: Codable {
         }
     }
     func record(_ path:String)->DomesticRecord? { items.first{$0.group.path == path} }
+    func checkOwnership(_ poster: String, for path: String) throws {
+        let key = try CaoLiao.posterIdentity(poster)
+        if let existing = record(path)?.poster, try CaoLiao.posterIdentity(existing) != key {
+            throw Problem("这个群已绑定其他固定码，请重新核对。")
+        }
+        guard !items.contains(where: {
+            $0.group.path != path && $0.poster.flatMap { try? CaoLiao.posterIdentity($0) } == key
+        }) else {
+            throw Problem("这个固定码已关联其他群，请先核对。")
+        }
+    }
     func remove(_ path:String)throws {
         guard writable else {throw Problem("国内群码记录无法读取。")}
         let remaining=items.filter{$0.group.path != path}
@@ -32,7 +43,11 @@ struct DomesticRecord: Codable {
         guard writable else{throw Problem("国内群码记录无法读取，已暂停写入。")}
         var updated=items
         let old=record(group.path)
-        let value=DomesticRecord(group:group, poster:poster ?? old?.poster,createdAt:old == nil ? Date() : old?.createdAt)
+        if let poster { try checkOwnership(poster, for:group.path) }
+        if let old, old.poster != nil, old.group.target != group.target, poster == nil {
+            throw Problem("这个群已发布，请通过「更换群码」更新。")
+        }
+        let value=DomesticRecord(group:group, poster:old?.poster ?? poster,createdAt:old == nil ? Date() : old?.createdAt)
         if let i=updated.firstIndex(where:{$0.group.path==group.path}){updated[i]=value}
         else{updated.insert(value,at:0)}
         try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
@@ -51,6 +66,18 @@ enum CaoLiao {
     static func isPublicHost(_ host:String)->Bool {
         let allowed=["qr61.cn","qr71.cn","qr14.cn","clewm.net"]
         return allowed.contains { host == $0 || host.hasSuffix("."+$0) } && !host.contains("static")
+    }
+    // Old printed codes may use HTTP. Compare their public paths independently of tracking parameters.
+    static func posterIdentity(_ raw: String) throws -> String {
+        guard let url = URL(string:raw), let host = url.host?.lowercased(), isPublicHost(host),
+              url.user == nil, url.password == nil,
+              (url.scheme == "http" && (url.port == nil || url.port == 80)) ||
+              (url.scheme == "https" && (url.port == nil || url.port == 443)) else {
+            throw Problem("草料固定网址无效。")
+        }
+        let path = url.standardized.path.trimmingCharacters(in: CharacterSet(charactersIn:"/"))
+        guard !path.isEmpty else { throw Problem("草料固定网址无效。") }
+        return host + "/" + path
     }
     @MainActor static func visiblePoster(in web:WKWebView) async ->String? {
         let config=WKSnapshotConfiguration()
@@ -92,8 +119,9 @@ private struct CaoLiaoWebView:NSViewRepresentable {
             let source=origin.host?.lowercased() ?? ""
             if frame.isMainFrame, source=="cli.im", page.path=="/img", origin.path=="/img" { completionHandler([upload]); return }
             if source=="cli.im" || source=="console.cli.im" {
-                let alert=NSAlert();alert.messageText="上传当前群的二维码？"
-                alert.addButton(withTitle:"使用当前群码");alert.addButton(withTitle:"选择其他图片…");alert.addButton(withTitle:"取消")
+                let tr = LiveLanguage.current
+                let alert=NSAlert();alert.messageText=tr("上传当前群的二维码？")
+                alert.addButton(withTitle:tr("使用当前群码"));alert.addButton(withTitle:tr("选择其他图片…"));alert.addButton(withTitle:tr("取消"))
                 switch alert.runModal() {
                 case .alertFirstButtonReturn: completionHandler([upload]);return
                 case .alertSecondButtonReturn: break
@@ -102,7 +130,7 @@ private struct CaoLiaoWebView:NSViewRepresentable {
             }
             let panel=NSOpenPanel();panel.allowedContentTypes=[.image];panel.directoryURL=upload.deletingLastPathComponent()
             panel.allowsMultipleSelection=parameters.allowsMultipleSelection
-            panel.prompt="上传图片";panel.begin { response in completionHandler(response == .OK ? panel.urls : nil) }
+            panel.prompt=LiveLanguage.current("上传图片");panel.begin { response in completionHandler(response == .OK ? panel.urls : nil) }
         }
         func webView(_ webView:WKWebView,createWebViewWith configuration:WKWebViewConfiguration,for action:WKNavigationAction,windowFeatures:WKWindowFeatures)->WKWebView? {
             if action.targetFrame==nil, let u=action.request.url,["http","https"].contains(u.scheme ?? ""){webView.load(action.request)}
@@ -135,6 +163,7 @@ private struct CaoLiaoWebView:NSViewRepresentable {
 }
 
 struct DomesticPublishing:View{
+    @Environment(\.liveLanguage) private var tr
     @Environment(\.dismiss) private var dismiss
     let group:GroupCode
     let initial:URL
@@ -154,15 +183,16 @@ struct DomesticPublishing:View{
     @State private var needsLogin=false
     @State private var createStage=0
     @State private var stageStarted=Date()
+    @State private var isVisible=false
     private var websiteVisible:Bool { showWebsite || needsLogin }
     var body:some View{
         VStack(spacing:0){
             HStack {
-                Text(initial == CaoLiao.manage ? "更换群码" : "发布群码").font(.headline)
+                Text(tr(initial == CaoLiao.manage ? "更换群码" : "发布群码")).font(.headline)
                 Spacer()
-                Button(showWebsite ? "收起网页" : "显示草料") { showWebsite.toggle() }
+                Button(tr(showWebsite ? "收起网页" : "显示草料")) { showWebsite.toggle() }
                     .disabled(needsLogin)
-                Button("关闭"){dismiss()}.keyboardShortcut(.cancelAction)
+                Button(tr("关闭")){dismiss()}.keyboardShortcut(.cancelAction)
             }.padding(12)
             Divider()
             ZStack {
@@ -180,7 +210,7 @@ struct DomesticPublishing:View{
                 VStack(spacing:12) {
                     if failed {Image(systemName:"exclamationmark.circle").font(.title)}
                     else {ProgressView().controlSize(.regular)}
-                    Text(status.isEmpty ? "正在连接草料…" : status)
+                    Text(tr(status.isEmpty ? "正在连接草料…" : status))
                         .multilineTextAlignment(.center).foregroundStyle(.secondary)
                 }.padding(24)
             }
@@ -188,17 +218,17 @@ struct DomesticPublishing:View{
             Divider()
             if showImport{
                 HStack {
-                    TextField("草料公开扫码链接",text:$raw)
-                    Button("读取海报码图片…"){do{if let v=try Importer.file(){raw=v}}catch{status=error.localizedDescription}}
-                    Button("保存"){Task {await match(raw,report:true)}}.disabled(raw.isEmpty)
+                    TextField(tr("草料公开扫码链接"),text:$raw)
+                    Button(tr("读取海报码图片…")){do{if let v=try Importer.file(){raw=v}}catch{status=error.localizedDescription}}
+                    Button(tr("保存")){Task {await match(raw,report:true)}}.disabled(raw.isEmpty)
                 }.padding(.horizontal,12).padding(.top,8)
             }
             HStack{
-                if websiteVisible { Text(status).font(.callout).foregroundStyle(.secondary) }
+                if websiteVisible { Text(tr(status)).font(.callout).foregroundStyle(.secondary) }
                 Spacer()
-                if existingPoster == nil && !showImport{Button("导入海报码…"){showImport=true}}
+                if existingPoster == nil && !showImport{Button(tr("导入海报码…")){showImport=true}}
                 if initial == CaoLiao.manage {
-                    if failed {Button("重试"){failed=false;attempt+=1}}
+                    if failed {Button(tr("重试")){failed=false;attempt+=1}}
 
                 }
             }.padding(12)
@@ -227,7 +257,12 @@ struct DomesticPublishing:View{
                 }
             }
         }
-        .onDisappear { try? FileManager.default.removeItem(at:upload.deletingLastPathComponent()) }
+        .onAppear { isVisible=true }
+        .onDisappear {
+            isVisible=false
+            web.stopLoading()
+            try? FileManager.default.removeItem(at:upload.deletingLastPathComponent())
+        }
     }
     @MainActor private func advanceCreation() async {
         guard !web.isLoading, let page=web.url, CaoLiao.isUploadPage(page), page.host=="cli.im",page.path=="/img",
@@ -259,7 +294,7 @@ struct DomesticPublishing:View{
         do {
             let validated = try CaoLiao.poster(code,group:group)
             let target=try await PosterCapture.publishedTarget(validated)
-            guard !Task.isCancelled else{return}
+            guard !Task.isCancelled, isVisible else{return}
             guard target == group.target else{
                 if report {status="草料页面尚未显示这张新群码，请先在草料保存。"}
                 return

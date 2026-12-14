@@ -65,7 +65,7 @@ import WebKit
             try Task.checkCancellation()
             switch phase {
             case "find":
-                status(step=="ambiguous" ? "有同名活码，请打开对应的编辑页。" : "正在定位原活码「"+original.title+"」…")
+                status(step=="ambiguous" ? "有同名活码，请打开对应的编辑页。" : LiveLanguage.current.format("正在定位原活码「%@」…",original.title))
                 if step=="opening"{lastOpen=Date()}
             case "proof":
                 status("正在核对编辑页的固定二维码…")

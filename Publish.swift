@@ -56,14 +56,17 @@ enum AccessStore {
         process.environment=["HOME":NSHomeDirectory(),"PATH":"/usr/bin:/bin:/usr/sbin:/sbin","LANG":"en_US.UTF-8"]
         try process.run();active=process
         defer { active=nil }
-        var payload = ["instance":id,"password":password]
+        var payload = ["instance":id,"password":password,"accountPrompt":LiveLanguage.current("选择存放群活码的 Cloudflare 账号")]
         payload["updateURL"] = managedURL
         try input.fileHandleForWriting.write(contentsOf:JSONEncoder().encode(payload))
         try input.fileHandleForWriting.close()
         var endpoint: String?
         for try await line in output.fileHandleForReading.bytes.lines {
             guard let event=try? JSONSerialization.jsonObject(with:Data(line.utf8)) as? [String:String] else {continue}
-            if let error=event["error"] {throw Problem(error)}
+            if let error=event["error"] {
+                if let code = event["apiCode"] { throw Problem(LiveLanguage.current(error) + " (" + code + ")") }
+                throw Problem(error)
+            }
             if let step=event["step"] {progress=step}
             if let url=event["url"] {endpoint=url}
         }

@@ -68,7 +68,7 @@ enum QR {
     }
 }
 
-struct GroupCode: Codable, Identifiable {
+struct GroupCode: Codable, Identifiable, Equatable {
     let path: String
     var name: String
     var target: String
@@ -78,6 +78,7 @@ struct GroupCode: Codable, Identifiable {
     var qrCodeData = ""
     var hintHtml = ""
     var announcementHtml = ""
+    var updatedAt: String?
     var id: String { path }
 }
 
@@ -91,6 +92,7 @@ final class Hub {
     let root: URL
     private let session: URLSession
     private var supportsRename = false
+    private var supportsConditionalWrites = false
     init(address: String) throws {
         guard var u = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               let h = u.host, !h.isEmpty, u.user == nil, u.password == nil, u.query == nil, u.fragment == nil,
@@ -115,13 +117,15 @@ final class Hub {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let obj = try? JSONSerialization.jsonObject(with: data) as? [String:Any]
-            throw Problem((obj?["error"] as? String) ?? (status == 401 ? "请重新连接服务。" : "服务返回 HTTP \(status)。"))
+            throw Problem((obj?["error"] as? String) ?? (status == 401 ? "请重新连接服务。" : LiveLanguage.current.format("服务返回 HTTP %ld。",status)))
         }
         return data
     }
     func login(_ password: String) async throws {
         let data = try await request("api/login", method:"POST", body: JSONEncoder().encode(["password":password]))
-        supportsRename = (try? JSONDecoder().decode([String:Bool].self, from:data))?["supportsRename"] == true
+        let capabilities = try? JSONDecoder().decode([String:Bool].self, from:data)
+        supportsRename = capabilities?["supportsRename"] == true
+        supportsConditionalWrites = capabilities?["supportsConditionalWrites"] == true
     }
     func groups() async throws -> [GroupCode] {
         struct Export: Decodable { var items: [GroupCode] }
@@ -129,17 +133,42 @@ final class Hub {
         return try JSONDecoder().decode(Export.self, from: data).items.filter(\.isWechat)
     }
     func save(_ group: GroupCode, update: Bool, previous: GroupCode? = nil) async throws -> GroupCode {
+        let version = update ? try await expectedVersion(previous) : nil
         if supportsRename, update, let previous, group.target == previous.target, group.path == previous.path {
-            let body = try JSONEncoder().encode(["originalPath":group.path, "name":group.name])
+            var fields = ["originalPath":group.path, "name":group.name]
+            fields["expectedUpdatedAt"] = version
+            let body = try JSONEncoder().encode(fields)
             let data = try await request("api/mapping", method:"PUT", body:body)
             return try JSONDecoder().decode(GroupCode.self, from:data)
         }
         var entry = group
         entry.qrCodeData = "data:image/png;base64," + (try QR.png(entry.target)).base64EncodedString()
         var obj = try JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as! [String:Any]
-        if update { obj["originalPath"] = entry.path }
+        if update {
+            obj["originalPath"] = entry.path
+            obj["expectedUpdatedAt"] = version
+        }
         let data = try await request("api/mapping", method:update ? "PUT" : "POST", body: JSONSerialization.data(withJSONObject:obj))
         return try JSONDecoder().decode(GroupCode.self, from:data)
+    }
+    private func expectedVersion(_ group: GroupCode?) async throws -> String? {
+        guard let group else { throw Problem("请重新选择要修改的活码。") }
+        if !supportsConditionalWrites {
+            // Older servers do not support atomic conditions. Re-read before replacing or deleting.
+            guard try await groups().first(where: { $0.path == group.path }) == group else {
+                throw Problem("服务端的活码已变化，请重新连接后核对。")
+            }
+            return nil
+        }
+        guard let version = group.updatedAt, !version.isEmpty else {
+            throw Problem("请重新连接服务，获取最新的活码记录。")
+        }
+        return version
+    }
+    func delete(_ group: GroupCode) async throws {
+        var fields = ["path":group.path]
+        fields["expectedUpdatedAt"] = try await expectedVersion(group)
+        _ = try await request("api/mapping", method:"DELETE", body:JSONEncoder().encode(fields))
     }
     func verifyPoster(path: String, target: String) async throws {
         let config = URLSessionConfiguration.ephemeral

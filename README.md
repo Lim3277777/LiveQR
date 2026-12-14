@@ -1,46 +1,124 @@
 # 活码台 · LiveQR
 
-在 Mac 上管理微信群的固定二维码。把固定码印在海报上，群邀请到期前在活码台选一张新截图，已有海报可以继续使用。扫码的人看到哪一张群码，取决于最近一次成功发布的内容。新群邀请仍需从微信获取。
+[简体中文](#简体中文) · [English](#english) · [下载 Mac 版 / Download for Mac](https://github.com/Lim3277777/LiveQR/releases/latest)
 
-| 使用场景 | 固定码由谁托管 | 首次使用需要什么 |
-| --- | --- | --- |
-| 国内 | 草料二维码 | 在 App 中用微信登录草料，生成或导入该群的草料海报码 |
-| 国外 | 自己的 Cloudflare Workers 和 D1 | 在浏览器授权 Cloudflare，或连接已有的兼容服务 |
+## 简体中文
 
-## 从源码运行
+活码台让你换掉海报里的邀请链接，保留印好的二维码。比如微信群码快到期时，从微信获取一张新截图，在 Mac 上替换。下次有人扫海报上的固定码，就会看到新的群码。
 
-需要 Apple Silicon Mac、macOS 14 或更新版本、Xcode 命令行工具，以及带 npm 的官方 arm64 Node.js 22.12 或更新版本。首次构建需要联网安装锁文件指定的依赖。
+### 安装与设置
 
-在项目根目录运行：
+需要 Apple Silicon Mac 和 macOS 14 或更新版本。从 [GitHub Releases](https://github.com/Lim3277777/LiveQR/releases/latest) 下载以 `macOS-arm64.zip` 结尾的压缩包，解压后把 App 拖到「应用程序」。安装包包含发布工具，采用本机临时签名。
+
+点窗口右上角的半黑半白圆、太阳或月亮图标。在这里可以选择「跟随系统」「浅色」或「深色」，也可以切换简体中文、英语、日语、韩语、西班牙语、法语和德语。设置会自动保存。macOS 26 及以上使用原生液态玻璃，较早版本使用系统材质。
+
+### 第一次发布
+
+1. 在左侧选择「草料」或「Cloudflare」。
+2. 按 **⌘N**，输入群名称，选择微信群码截图，点「保存草稿」。
+3. 选中草稿，按下表完成发布。
+4. 点「保存二维码」，用手机扫码确认显示的是目标群，再把固定码放到海报上。
+
+| 服务 | 操作 |
+| --- | --- |
+| 草料 | 点「草料账号」，用微信登录。看到「已登录」后点「发布二维码」。已有对应的草料海报码时，可点「导入固定码」。 |
+| Cloudflare | 点「开通并发布」，在浏览器授权。已有兼容服务时，展开「已有自己的服务」，输入服务网址和管理密码。 |
+
+简体中文界面提供两种服务。切换到其他语言后，只显示 Cloudflare 的记录和本机草稿。切回中文即可恢复之前的服务选择。切换语言不会迁移、删除或发布已有记录。
+
+### 换图与核对
+
+选中**原来的群**，点「更换群码」，选择新的微信截图，再点「更新群码」。扫之前保存的固定码，或点「核对固定码」。Cloudflare 会在保存后自动核对。网络中断时可点「重新核对」。
+
+草料换图需要保持登录。如果自动操作中断，点「显示草料」查看当前步骤。若提示记录已被修改，请先读取最新内容，再决定是否换图。
+
+### 删除与服务更新
+
+点「选择」，勾选项目，点「删除」并确认。删除已发布的活码会让分享出去的固定码失效。使用草料时，可在草料后台确认删除，再由活码台核对原网址，也可使用具有「完全」权限的草料个人 API Key。
+
+如果用这台 Mac 开通过 Cloudflare 服务，在侧栏底部点「Cloudflare 连接」，再点「登录 Cloudflare 并更新服务」。更新沿用原网址和数据库。自行部署的服务由管理员更新。新版服务会在写入时检查记录版本，防止一次较早的编辑覆盖后来的修改。扫码页的默认提示会跟随访客浏览器的语言，已填写的自定义文案会保留。
+
+### 从源码构建
+
+安装 Xcode 命令行工具和带 npm 的官方 arm64 Node.js 22.12 或更新版本。首次构建需要联网下载锁文件指定的依赖。在项目根目录运行以下命令。
 
 ```sh
 ./build.sh
 open "build/活码台.app"
 ```
 
-产物包含发布所需的 Node.js 和 Wrangler，可移到「应用程序」。脚本使用本机临时签名。当前构建目标为 Apple Silicon。
-
-## 使用
-
-1. 在侧栏选择「国内」或「国外」，选取微信群二维码截图。
-2. 国内点侧栏底部的「草料账号」用微信登录。看到「已登录」后，可以直接发布当前草稿，或为已发布的群更换群码。国外选择「开通并发布」。
-3. 点「保存二维码」，用手机扫码核对后再发给群成员。
-4. 群邀请更新时，选中原来的群，点「更换群码」，选择新图。国外换图保存后会自动核对。两种模式都可以点「核对固定码」，检查旧海报现在显示的群邀请。若网络中断，可以点「重新核对」。
-
-已通过本机开通的 Cloudflare 服务，可在「国外」左下角打开连接窗口，选择「登录 Cloudflare 并更新服务」，沿用原网址和数据库。自行部署的服务由其管理员更新。更新到 1.6.4 的服务后，管理后台需要重新登录。登录有效期为 24 小时。
-
-国内换图通过 App 内的草料网页完成，需要有效登录状态。草料后台界面变化可能影响自动操作。删除国内活码时，可在 App 内的草料后台确认删除，再由 App 核对原固定网址。已配置有删除权限的草料个人 API Key 时，可直接通过 API 删除。删除会使该固定入口失效。
-
-## 项目文件
-
-| 位置 | 内容 |
+| 路径 | 内容 |
 | --- | --- |
-| 根目录的 Swift 文件 | 原生界面、群码识别、本地存储、草料账号与换图、发布和删除 |
-| `Resources/Web/` | 海报访问页面、管理后台和 Cloudflare Worker |
-| `Resources/publish.mjs`、`Publisher/` | 部署程序和锁定的 npm 依赖 |
-| `Resources/update-poster.js` | 草料编辑页内的换图操作 |
-| `licenses/`、`NOTICE` | 随附第三方软件的来源和许可 |
+| 根目录的 `.swift` 文件 | 原生界面、二维码识别、存储、账号和发布 |
+| `Resources/*.lproj/` | 界面翻译和系统权限提示 |
+| `Resources/Web/` | 扫码页面、管理后台和 Cloudflare Worker |
+| `Resources/publish.mjs`、`Publisher/` | 部署脚本和锁定的 npm 依赖 |
+| `Resources/update-poster.js` | 草料网页中的换图操作 |
+| `Tests/` | 回归测试 |
 
-使用问题和功能建议可在仓库的 Issues 提交。参与开发前请阅读[贡献指南](CONTRIBUTING.md)和[行为准则](CODE_OF_CONDUCT.md)。涉及群邀请或账号安全的问题请按[安全报告流程](SECURITY.md)处理。
+### 反馈与许可
 
-本项目采用 [Apache License 2.0](LICENSE)。网页部分使用 [xxnuo/serverless-qrcode-hub](https://github.com/xxnuo/serverless-qrcode-hub)。活码台是独立客户端。
+使用问题和功能建议可提交到 [Issues](https://github.com/Lim3277777/LiveQR/issues)。参与开发前请阅读[贡献指南](CONTRIBUTING.md)和[行为准则](CODE_OF_CONDUCT.md)。涉及群邀请或账号安全的问题，请按[安全报告流程](SECURITY.md)私下反馈。公开截图请遮住二维码和账号信息。
+
+活码台是独立客户端，采用 [Apache License 2.0](LICENSE)。网页部分基于 [xxnuo/serverless-qrcode-hub](https://github.com/xxnuo/serverless-qrcode-hub)，改动与第三方组件见 [NOTICE](NOTICE)。
+
+## English
+
+[简体中文](#简体中文) · [Download for Mac](https://github.com/Lim3277777/LiveQR/releases/latest)
+
+LiveQR lets you **update a QR code without reprinting your poster**. Print the permanent code once. When someone scans it, a page opens with the latest QR code you published. Replace the source image whenever its link changes.
+
+### Install and personalize
+
+You need an Apple Silicon Mac running macOS 14 or later. Download the archive ending in `macOS-arm64.zip` from [GitHub Releases](https://github.com/Lim3277777/LiveQR/releases/latest). Unzip it and drag the app to Applications. The app uses an ad hoc signature and includes the publishing tools.
+
+Click the half-filled circle, sun, or moon in the upper-right corner. In the menu next to the globe, choose **English**. You can also select Simplified Chinese, Japanese, Korean, Spanish, French, or German. Choose **System**, **Light**, or **Dark** for appearance. LiveQR remembers your settings. The controls use Liquid Glass on macOS 26 and later and standard materials on earlier versions.
+
+### Publish your first QR code
+
+1. Press **⌘N**, enter a name, and choose an image of a QR code containing an HTTP or HTTPS link.
+2. Click **Save Draft** and select the draft in the sidebar.
+3. Choose **Set Up and Publish**. Sign in to Cloudflare in your browser. If you already have a compatible service, expand **Use an existing service** and enter its URL and admin password.
+4. Click **Save QR Code**. Scan the saved code with your phone to check the result before printing.
+
+| What you keep | What you can change |
+| --- | --- |
+| The QR code on the poster and its public URL | The QR code displayed on the page |
+
+The English interface uses Cloudflare directly. Simplified Chinese also offers a second hosting provider. Switching languages leaves existing records on their original service. Return to Simplified Chinese to see that provider again.
+
+### Replace and verify a code
+
+Select **the existing code**, click **Replace Code**, choose a new image, and click **Update Code**. LiveQR checks the public page after saving. If the connection drops, click **Try Again**. To see what a visitor sees, scan the code you printed earlier.
+
+If another person edited the same code, reconnect to load the latest version before deciding what to change.
+
+### Delete a code or update the service
+
+Click **Select**, check the items, click **Delete**, and confirm. Deleting a published code disables the shared link.
+
+If you set up Cloudflare on this Mac, click **Cloudflare** at the bottom of the sidebar, then **Sign In to Cloudflare and Update**. The update keeps the URL and database. For a separately managed service, ask its administrator to update it. The new service checks for conflicting edits before writing. Default instructions on the public page follow the visitor’s browser language. Custom text stays as written.
+
+### Build from source
+
+Install the Xcode Command Line Tools and an official arm64 build of Node.js 22.12 or later with npm. The first build downloads the dependencies pinned in the lockfile. Run these commands from the repository root.
+
+```sh
+./build.sh
+open "build/活码台.app"
+```
+
+| Path | Contents |
+| --- | --- |
+| Root-level `.swift` files | Native interface, QR recognition, storage, accounts, and publishing |
+| `Resources/*.lproj/` | Interface translations and permission prompts |
+| `Resources/Web/` | Public scan page, admin dashboard, and Cloudflare Worker |
+| `Resources/publish.mjs`, `Publisher/` | Deployment script and pinned npm dependencies |
+| `Resources/update-poster.js` | Image replacement in the web editor |
+| `Tests/` | Regression tests |
+
+### Feedback and license
+
+Use [Issues](https://github.com/Lim3277777/LiveQR/issues) for questions and feature requests. Read the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md) before contributing. Report security concerns privately through the [security reporting process](SECURITY.md). Redact QR codes and account details from public screenshots.
+
+LiveQR is an independent client released under the [Apache License 2.0](LICENSE). Its web component builds on [xxnuo/serverless-qrcode-hub](https://github.com/xxnuo/serverless-qrcode-hub). See [NOTICE](NOTICE) for changes and third-party credits.

@@ -1,0 +1,4 @@
+"CFBundleName" = "LiveQR";
+"CFBundleDisplayName" = "LiveQR";
+"NSDownloadsFolderUsageDescription" = "다운로드한 QR 코드를 저장된 항목과 연결합니다.";
+"群二维码图片" = "QR 코드 이미지";

@@ -69,12 +69,13 @@ import WebKit
         web.pageZoom = 0.7
         web.load(URLRequest(url:CaoLiao.manage))
         let alert = NSAlert()
-        alert.messageText = "在草料后台删除「" + name + "」"
-        alert.informativeText = "选中对应的活码并在草料确认删除，然后核对原网址。\n" + poster
+        let tr = LiveLanguage.current
+        alert.messageText = tr.format("在草料后台删除「%@」", name)
+        alert.informativeText = tr("选中对应的活码并在草料确认删除，然后核对原网址。\n") + poster
         alert.accessoryView = web
-        alert.addButton(withTitle:"已在后台删除，核对")
-        alert.addButton(withTitle:"取消")
-        alert.addButton(withTitle:"使用 API Key…")
+        alert.addButton(withTitle:tr("已在后台删除，核对"))
+        alert.addButton(withTitle:tr("取消"))
+        alert.addButton(withTitle:tr("使用 API Key…"))
         let answer = await alert.beginSheetModal(for:parent)
         web.stopLoading()
         switch answer {
@@ -123,14 +124,15 @@ import WebKit
 
     private static func prompt() throws -> String {
         let alert=NSAlert()
-        alert.messageText="连接草料"
-        alert.informativeText="删除已发布的码需要「完全」权限的个人 API Key。"
+        let tr = LiveLanguage.current
+        alert.messageText=tr("连接草料")
+        alert.informativeText=tr("删除已发布的码需要「完全」权限的个人 API Key。")
         let field=NSSecureTextField(frame:NSRect(x:0,y:0,width:340,height:24))
-        field.placeholderString="个人 API Key"
+        field.placeholderString=tr("个人 API Key")
         alert.accessoryView=field
-        alert.addButton(withTitle:"连接")
-        alert.addButton(withTitle:"取消")
-        alert.addButton(withTitle:"管理密钥…")
+        alert.addButton(withTitle:tr("连接"))
+        alert.addButton(withTitle:tr("取消"))
+        alert.addButton(withTitle:tr("管理密钥…"))
         alert.window.initialFirstResponder=field
         switch alert.runModal() {
         case .alertFirstButtonReturn:

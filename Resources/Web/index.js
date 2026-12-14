@@ -22,8 +22,32 @@ const EXPIRING_DAYS = 3;
 const EXPIRED_RETENTION_DAYS = 30;
 const DEFAULT_PAGE_SIZE = 10;
 const MAX_PAGE_SIZE = 100;
-const DEFAULT_WECHAT_ANNOUNCEMENT_HTML = '<p>请长按识别下方二维码</p>';
-const DEFAULT_WECHAT_HINT_HTML = '<p>二维码失效请联系作者更新</p>';
+// Default text follows the scanning device. Authored announcements remain unchanged.
+const scanText = {
+  zh: ['二维码', '长按或扫描下方二维码', '二维码失效请联系发布者更新', '链接已过期', '请联系发布者更新链接。'],
+  en: ['QR Code', 'Scan or press and hold the QR code.', 'If the code expires, contact the publisher.', 'Link expired', 'Ask the publisher for an updated link.'],
+  ja: ['QRコード', 'QRコードを読み取るか、長押ししてください。', '期限切れの場合は発行者にご連絡ください。', 'リンクの有効期限が切れました', '発行者に新しいリンクを依頼してください。'],
+  ko: ['QR 코드', 'QR 코드를 스캔하거나 길게 누르세요.', '코드가 만료된 경우 게시자에게 문의하세요.', '링크가 만료되었습니다', '게시자에게 새 링크를 요청하세요.'],
+  es: ['Código QR', 'Escanea o mantén pulsado el código QR.', 'Si el código caduca, contacta con quien lo publicó.', 'Enlace caducado', 'Solicita un enlace actualizado.'],
+  fr: ['Code QR', 'Scannez le code QR ou appuyez longuement dessus.', 'Si le code expire, contactez la personne qui l’a publié.', 'Lien expiré', 'Demandez un nouveau lien.'],
+  de: ['QR-Code', 'QR-Code scannen oder gedrückt halten.', 'Bei abgelaufenem Code den Herausgeber kontaktieren.', 'Link abgelaufen', 'Einen aktuellen Link beim Herausgeber anfordern.'],
+};
+
+function scanLanguage(header) {
+  let best = 'en', weight = 0;
+  for (const range of (header || '').toLowerCase().split(',')) {
+    const [tag, ...params] = range.trim().split(';');
+    const language = tag.trim().split('-')[0];
+    const quality = params.find(item => item.trim().startsWith('q='));
+    const q = quality ? Number(quality.trim().slice(2)) : 1;
+    if (q > weight && q <= 1 && Object.hasOwn(scanText, language)) {
+      best = language;
+      weight = q;
+    }
+  }
+  return best;
+}
+
 const RICH_TEXT_TAG_MAP = {
   a: 'a',
   b: 'strong',
@@ -80,7 +104,7 @@ function json(data, status = 200, headers = {}) {
 function errorResponse(error) {
   const status = error instanceof AppError ? error.status : 500;
   const code = error instanceof AppError ? error.code : 'INTERNAL_ERROR';
-  const message = error instanceof Error ? error.message : 'Internal Server Error';
+  const message = error instanceof AppError ? error.message : '服务暂时不可用，请稍后重试。';
   return json({ error: message, code }, status);
 }
 
@@ -183,7 +207,7 @@ function assertValidTarget(target) {
   } catch {
     throw new AppError('目标 URL 不合法');
   }
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
+  if (parsed.username || parsed.password || !['http:', 'https:'].includes(parsed.protocol)) {
     throw new AppError('目标 URL 仅支持 http 或 https');
   }
 }
@@ -222,7 +246,7 @@ function sanitizeRichText(value, fallback = '') {
     lastIndex = match.index + match[0].length;
 
     const rawTag = String(match[1] || '').toLowerCase();
-    const tag = RICH_TEXT_TAG_MAP[rawTag];
+    const tag = Object.hasOwn(RICH_TEXT_TAG_MAP, rawTag) && RICH_TEXT_TAG_MAP[rawTag];
     if (!tag) {
       continue;
     }
@@ -276,6 +300,9 @@ function sanitizeRichText(value, fallback = '') {
 }
 
 function normalizeMappingPayload(payload, options = {}) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new AppError('记录格式不正确');
+  }
   const path = normalizePath(payload.path);
   const target = String(payload.target || '').trim();
   const name = String(payload.name || '').trim();
@@ -385,7 +412,7 @@ function parseListParams(searchParams) {
   const query = String(searchParams.get('query') || '').trim().toLowerCase();
   const status = String(searchParams.get('status') || 'all').trim();
   const type = String(searchParams.get('type') || 'all').trim();
-  const sortBy = SORT_FIELD_MAP[searchParams.get('sortBy')] ? searchParams.get('sortBy') : 'created_at';
+  const sortBy = Object.hasOwn(SORT_FIELD_MAP, searchParams.get('sortBy')) ? searchParams.get('sortBy') : 'created_at';
   const sortOrder = String(searchParams.get('sortOrder') || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
   return { page, pageSize, query, status, type, sortBy, sortOrder };
 }
@@ -543,22 +570,38 @@ async function createMapping(db, payload, options = {}) {
   return getMappingByPath(db, mapping.path);
 }
 
+function staleMapping() {
+  return new AppError('记录已变化，请刷新后重试', 409, 'STALE_MAPPING');
+}
+
+function expectedVersion(payload) {
+  if (!Object.hasOwn(payload, 'expectedUpdatedAt')) return null;
+  const version = payload.expectedUpdatedAt;
+  if (typeof version !== 'string' || !version) throw new AppError('记录版本无效');
+  return version;
+}
+
 async function updateMapping(db, payload) {
   const originalPath = normalizePath(payload.originalPath);
   if (!originalPath) {
     throw new AppError('原短链名不能为空');
   }
 
-  const now = new Date().toISOString();
-  if (Object.hasOwn(payload, 'name') && Object.keys(payload).every(key => key === 'originalPath' || key === 'name')) {
-    const row = await db.prepare('UPDATE mappings SET name = ?, updated_at = ? WHERE path = ? RETURNING *')
-      .bind(String(payload.name || '').trim() || null, now, originalPath).first();
-    if (!row) throw new AppError('映射不存在', 404, 'NOT_FOUND');
+  const expected = expectedVersion(payload);
+  const current = await getMappingByPath(db, originalPath);
+  if (expected !== null && expected !== current?.updatedAt) throw staleMapping();
+  if (!current) throw new AppError('映射不存在', 404, 'NOT_FOUND');
+  // Two saves in the same millisecond still need distinct versions.
+  const timestamp = new Date(Date.now());
+  const nextVersion = new Date(Date.parse(current.updatedAt) + 1);
+  const now = (nextVersion > timestamp ? nextVersion : timestamp).toISOString();
+  if (Object.hasOwn(payload, 'name') && Object.keys(payload).every(key => ['originalPath', 'name', 'expectedUpdatedAt'].includes(key))) {
+    const row = await db.prepare('UPDATE mappings SET name = ?, updated_at = ? WHERE path = ? AND updated_at = ? RETURNING *')
+      .bind(String(payload.name || '').trim() || null, now, originalPath, current.updatedAt).first();
+    if (!row) throw staleMapping();
     return serializeMapping(row);
   }
 
-  const current = await getMappingByPath(db, originalPath);
-  if (!current) throw new AppError('映射不存在', 404, 'NOT_FOUND');
   const retainImage = !Object.hasOwn(payload, 'qrCodeData') && normalizeBoolean(payload.isWechat, false);
   if (retainImage && current.target !== String(payload.target || '').trim()) {
     throw new AppError('更换群链接时请选择对应的新二维码');
@@ -569,7 +612,7 @@ async function updateMapping(db, payload) {
   const row = await db.prepare(`
     UPDATE mappings
     SET path = ?, target = ?, name = ?, expiry = ?, enabled = ?, isWechat = ?, qrCodeData = CASE WHEN ? THEN qrCodeData ELSE ? END, announcementHtml = ?, hintHtml = ?, updated_at = ?
-    WHERE path = ? AND (? = 0 OR (target = ? AND isWechat = 1)) RETURNING *
+    WHERE path = ? AND updated_at = ? AND (? = 0 OR (target = ? AND isWechat = 1)) RETURNING *
   `).bind(
     mapping.path,
     mapping.target,
@@ -582,30 +625,30 @@ async function updateMapping(db, payload) {
     mapping.announcementHtml,
     mapping.hintHtml,
     now,
-    originalPath, retainImage ? 1 : 0, mapping.target
+    originalPath, current.updatedAt, retainImage ? 1 : 0, mapping.target
   ).first();
 
-  if (!row) throw new AppError('记录已变化，请刷新后重试', 409);
+  if (!row) throw staleMapping();
   return serializeMapping(row);
 }
 
-async function deleteMapping(db, path) {
-  const normalizedPath = normalizePath(path);
+async function deleteMapping(db, payload) {
+  const normalizedPath = normalizePath(payload.path);
   if (!normalizedPath) {
     throw new AppError('短链名不能为空');
   }
   if (RESERVED_PATHS.has(normalizedPath)) {
     throw new AppError('系统保留的短链名无法删除');
   }
-  const existing = await getMappingByPath(db, normalizedPath);
-  if (!existing) {
-    throw new AppError('映射不存在', 404, 'NOT_FOUND');
-  }
-  await db.prepare('DELETE FROM mappings WHERE path = ?').bind(normalizedPath).run();
-  return existing;
+  const expected = expectedVersion(payload);
+  const row = await db.prepare('DELETE FROM mappings WHERE path = ? AND (? IS NULL OR updated_at = ?) RETURNING *')
+    .bind(normalizedPath, expected, expected).first();
+  if (!row && expected !== null) throw staleMapping();
+  if (!row) throw new AppError('映射不存在', 404, 'NOT_FOUND');
+  return serializeMapping(row);
 }
 
-async function bulkDeleteMappings(db, paths) {
+async function bulkDeleteMappings(db, paths, expectedVersions) {
   if (!Array.isArray(paths) || paths.length === 0) {
     throw new AppError('请选择至少一个短链');
   }
@@ -618,17 +661,34 @@ async function bulkDeleteMappings(db, paths) {
       failures.push({ path, error: '系统保留的短链无法删除' });
       continue;
     }
+    if (expectedVersions !== undefined && (!expectedVersions || !Object.hasOwn(expectedVersions, path)
+        || typeof expectedVersions[path] !== 'string' || !expectedVersions[path])) {
+      throw new AppError('请刷新列表再确认删除');
+    }
     removable.push(path);
   }
 
+  const deletedPaths = [];
   if (removable.length > 0) {
-    const placeholders = removable.map(() => '?').join(',');
-    await db.prepare(`DELETE FROM mappings WHERE path IN (${placeholders})`).bind(...removable).run();
+    // One JSON parameter also handles a full page of 100 conditional deletions.
+    const versions = Object.fromEntries(removable.map(path => [path, expectedVersions?.[path] ?? null]));
+    const result = await db.prepare(`
+      DELETE FROM mappings
+      WHERE path IN (SELECT key FROM json_each(?1))
+        AND EXISTS (SELECT 1 FROM json_each(?1) WHERE key = mappings.path
+                    AND (value IS NULL OR value = mappings.updated_at))
+      RETURNING path
+    `).bind(JSON.stringify(versions)).all();
+    const deleted = new Set(result.results.map(row => row.path));
+    for (const path of removable) {
+      if (deleted.has(path)) deletedPaths.push(path);
+      else failures.push({ path, error: '记录已变更或不存在' });
+    }
   }
 
   return {
-    deletedCount: removable.length,
-    deletedPaths: removable,
+    deletedCount: deletedPaths.length,
+    deletedPaths,
     failures,
   };
 }
@@ -644,7 +704,7 @@ async function listMappings(db, filters) {
     SELECT path, target, name, expiry, enabled, isWechat, qrCodeData, announcementHtml, hintHtml, visit_count, last_visited_at, created_at, updated_at
     FROM mappings
     WHERE ${where}
-    ORDER BY ${sortBy} ${sortOrder}, created_at DESC
+    ORDER BY ${sortBy} ${sortOrder}, created_at DESC, path ASC
     LIMIT ? OFFSET ?
   `).bind(...bindings, filters.pageSize, offset).all();
 
@@ -762,7 +822,7 @@ async function importMappings(db, items) {
     } catch (error) {
       failures.push({
         path: normalizePath(item?.path),
-        error: error instanceof Error ? error.message : '导入失败',
+        error: error instanceof AppError ? error.message : '导入失败',
       });
     }
   }
@@ -793,11 +853,14 @@ async function trackVisit(db, path) {
 }
 
 async function readRequestJson(request) {
+  let body;
   try {
-    return await request.json();
+    body = await request.json();
   } catch {
     throw new AppError('请求数据格式不正确');
   }
+  if (!body || typeof body !== 'object') throw new AppError('请求数据格式不正确');
+  return body;
 }
 
 async function serveAsset(request, env, url, path) {
@@ -817,55 +880,59 @@ function shouldServeAssetFirst(path) {
   return !path || path === 'admin' || path === 'login' || path.includes('.') || RESERVED_PATHS.has(path);
 }
 
-function createExpiredHtml(mapping) {
-  const title = escapeHtml(mapping.name ? `${mapping.name} 已过期` : '链接已过期');
+function createExpiredHtml(mapping, lang) {
+  const [, , , expired, advice] = scanText[lang];
+  const title = escapeHtml(mapping.name ? mapping.name + ' · ' + expired : expired);
   const expiry = escapeHtml(mapping.expiry || '');
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${lang}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${title}</title>
   <style>
     :root { color-scheme: light dark; }
+    *, *::before, *::after { box-sizing: border-box; }
     body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: #f5f5f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     .card { width: min(100%, 360px); padding: 28px 24px; text-align: center; background: #fff; border-radius: 18px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08); }
-    h1 { margin: 0 0 12px; font-size: 24px; color: #111827; }
+    h1 { overflow-wrap: anywhere; margin: 0 0 12px; font-size: 24px; color: #242424; }
     p { margin: 8px 0; color: #6b7280; line-height: 1.6; }
     @media (prefers-color-scheme: dark) {
-      body { background: #0f172a; }
-      .card { background: #111827; box-shadow: none; }
+      body { background: #181818; }
+      .card { background: #242424; box-shadow: none; }
       h1 { color: #f8fafc; }
-      p { color: #cbd5e1; }
+      p { color: #c9c9c9; }
     }
   </style>
 </head>
 <body>
   <div class="card">
     <h1>${title}</h1>
-    <p>过期时间：${expiry || '未设置'}</p>
-    <p>如需继续访问，请联系管理员更新链接。</p>
+    <p>${expiry}</p>
+    <p>${advice}</p>
   </div>
 </body>
 </html>`;
 }
 
-function createWechatHtml(mapping) {
-  const title = escapeHtml(mapping.name || '微信群二维码');
-  const announcementHtml = sanitizeRichText(mapping.announcementHtml || mapping.announcement_html || '', DEFAULT_WECHAT_ANNOUNCEMENT_HTML);
-  const hintHtml = sanitizeRichText(mapping.hintHtml || mapping.hint_html || '', DEFAULT_WECHAT_HINT_HTML);
+function createQRHtml(mapping, lang) {
+  const [label, instruction, hint] = scanText[lang];
+  const title = escapeHtml(mapping.name || label);
+  const announcementHtml = sanitizeRichText(mapping.announcementHtml || mapping.announcement_html || '', '<p>' + instruction + '</p>');
+  const hintHtml = sanitizeRichText(mapping.hintHtml || mapping.hint_html || '', '<p>' + hint + '</p>');
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${lang}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${title}</title>
   <style>
     :root { color-scheme: light dark; }
+    *, *::before, *::after { box-sizing: border-box; }
     body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: #f5f5f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     .card { width: min(100%, 420px); padding: 28px 24px; text-align: center; background: #fff; border-radius: 18px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08); }
     .icon { width: 40px; height: 40px; margin-bottom: 12px; }
-    h1 { margin: 0 0 8px; font-size: 24px; color: #111827; }
+    h1 { overflow-wrap: anywhere; margin: 0 0 8px; font-size: 24px; color: #242424; }
     .rich-text { color: #6b7280; line-height: 1.7; }
     .rich-text :where(p, div, ul, ol) { margin: 10px 0 0; }
     .rich-text :where(p, div, ul, ol):first-child { margin-top: 0; }
@@ -874,20 +941,20 @@ function createWechatHtml(mapping) {
     .rich-text a { color: #2563eb; text-decoration: underline; }
     img.qr { width: 100%; max-width: 260px; margin: 18px auto 0; border-radius: 16px; display: block; background: #fff; }
     @media (prefers-color-scheme: dark) {
-      body { background: #0f172a; }
-      .card { background: #111827; box-shadow: none; }
+      body { background: #181818; }
+      .card { background: #242424; box-shadow: none; }
       h1 { color: #f8fafc; }
-      .rich-text { color: #cbd5e1; }
+      .rich-text { color: #c9c9c9; }
       .rich-text a { color: #93c5fd; }
     }
   </style>
 </head>
 <body>
   <div class="card">
-    <img class="icon" src="/wechat.svg" alt="WeChat">
+    <img class="icon" src="/favicon.svg" alt="">
     <h1>${title}</h1>
     <div class="rich-text">${announcementHtml}</div>
-    <img class="qr" src="${escapeHtml(mapping.qrCodeData || '')}" alt="微信群二维码">
+    <img class="qr" src="${escapeHtml(mapping.qrCodeData || '')}" alt="${label}">
     <div class="rich-text">${hintHtml}</div>
   </div>
 </body>
@@ -905,7 +972,7 @@ async function handleApi(request, env, ctx, url, path) {
       if (body?.password !== env.PASSWORD) {
         throw new AppError('密码错误，请重试', 401, 'UNAUTHORIZED');
       }
-      return json({ success: true, supportsRename: true }, 200, authCookie(url, await createSessionToken(env), SESSION_MAX_AGE));
+      return json({ success: true, supportsRename: true, supportsConditionalWrites: true }, 200, authCookie(url, await createSessionToken(env), SESSION_MAX_AGE));
     } catch (error) {
       return errorResponse(error);
     }
@@ -965,7 +1032,7 @@ async function handleApi(request, env, ctx, url, path) {
 
     if (path === 'api/mappings/bulk-delete' && request.method === 'POST') {
       const body = await readRequestJson(request);
-      return json(await bulkDeleteMappings(db, body.paths));
+      return json(await bulkDeleteMappings(db, body.paths, body.expectedVersions));
     }
 
     if (path === 'api/mapping') {
@@ -991,7 +1058,7 @@ async function handleApi(request, env, ctx, url, path) {
 
       if (request.method === 'DELETE') {
         const body = await readRequestJson(request);
-        return json(await deleteMapping(db, body.path));
+        return json(await deleteMapping(db, body));
       }
     }
 
@@ -1001,32 +1068,45 @@ async function handleApi(request, env, ctx, url, path) {
   }
 }
 
-async function handleMappingRequest(path, db, ctx) {
+const publicHeaders = {
+  'Cache-Control': 'no-store',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+};
+const publicHtmlHeaders = {
+  ...publicHeaders,
+  'Content-Type': 'text/html;charset=UTF-8',
+  'Vary': 'Accept-Language',
+  'Content-Security-Policy': "default-src 'none'; img-src 'self' data: https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+};
+
+async function handleMappingRequest(path, db, ctx, request) {
   const mapping = await getMappingByPath(db, path);
   if (!mapping) {
     return null;
   }
 
   if (!mapping.enabled) {
-    return new Response('Not Found', { status: 404 });
+    return new Response('Not Found', { status: 404, headers: publicHeaders });
   }
 
   if (mapping.expiry && isExpiredDate(mapping.expiry)) {
-    return new Response(createExpiredHtml(mapping), {
+    return new Response(createExpiredHtml(mapping, scanLanguage(request.headers.get('Accept-Language'))), {
       status: 404,
-      headers: { 'Content-Type': 'text/html;charset=UTF-8', 'Cache-Control': 'no-store' },
+      headers: publicHtmlHeaders,
     });
   }
 
   ctx.waitUntil(trackVisit(db, path));
 
   if (mapping.isWechat && mapping.qrCodeData) {
-    return new Response(createWechatHtml(mapping), {
-      headers: { 'Content-Type': 'text/html;charset=UTF-8', 'Cache-Control': 'no-store' },
+    return new Response(createQRHtml(mapping, scanLanguage(request.headers.get('Accept-Language'))), {
+      headers: publicHtmlHeaders,
     });
   }
 
-  return Response.redirect(mapping.target, 302);
+  const destination = new URL(mapping.target);
+  return new Response(null, { status: 302, headers: { ...publicHeaders, Location: destination.href } });
 }
 
 export default {
@@ -1048,12 +1128,12 @@ export default {
 
     let mappingResponse;
     try {
-      mappingResponse = await handleMappingRequest(path, env.DB, ctx);
+      mappingResponse = await handleMappingRequest(path, env.DB, ctx, request);
     } catch (error) {
       if (!/no such (?:table|column)/i.test(error.message)) throw error;
       initializedDatabases.delete(env.DB);
       await initDatabase(env.DB);
-      mappingResponse = await handleMappingRequest(path, env.DB, ctx);
+      mappingResponse = await handleMappingRequest(path, env.DB, ctx, request);
     }
     if (mappingResponse) {
       return mappingResponse;

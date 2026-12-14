@@ -548,6 +548,8 @@
       pagination: { page: 1, pageSize: 10, totalItems: 0, totalPages: 0 },
       selected: new Set(),
       deletePaths: [],
+      deleteVersions: {},
+      pendingImage: { create: null, edit: null },
       qrInstance: null,
       initialEdit: null,
       currentQrPath: '',
@@ -911,7 +913,7 @@
       }
       elements['prev-page-btn'].disabled = loading || state.pagination.page <= 1;
       elements['next-page-btn'].disabled = loading || state.pagination.page >= state.pagination.totalPages;
-      elements['create-submit-btn'].disabled = loading || state.saving;
+      elements['create-submit-btn'].disabled = loading || state.saving || !!state.pendingImage.create;
       elements['bulk-delete-btn'].disabled = loading || state.selected.size === 0;
     }
 
@@ -1141,6 +1143,8 @@
     }
 
     function resetCreateQrResult() {
+      state.pendingImage.create = null;
+      elements['create-submit-btn'].disabled = state.saving;
       elements['create-qr-code-data'].value = '';
       elements['decoded-text'].textContent = '';
       elements['qr-result'].classList.add('hidden');
@@ -1253,6 +1257,27 @@
       throw new Error('无法识别二维码，请确保图片清晰且包含有效二维码');
     }
 
+    async function importImage(form, file) {
+      if (!file || state.saving) return;
+      const request = Symbol();
+      state.pendingImage[form] = request;
+      const submit = elements[form === 'edit' ? 'edit-save-btn' : 'create-submit-btn'];
+      submit.disabled = true;
+      try {
+        const result = await decodeQrFile(file);
+        if (state.pendingImage[form] !== request) return;
+        if (form === 'edit') applyEditDecodeResult(result);
+        else applyCreateDecodeResult(result);
+      } catch (error) {
+        if (state.pendingImage[form] === request) showAlert(error.message || '识别失败');
+      } finally {
+        if (state.pendingImage[form] === request) {
+          state.pendingImage[form] = null;
+          submit.disabled = false;
+        }
+      }
+    }
+
     function applyCreateDecodeResult(result) {
       elements['create-target'].value = result.text;
       elements['create-qr-code-data'].value = result.dataUrl;
@@ -1333,8 +1358,9 @@
       validateFormData(payload);
       const previous = state.initialEdit;
       if (Object.keys(payload).every(key => key === 'name' || previous[key] === payload[key])) {
-        return {originalPath:payload.originalPath, name:payload.name};
+        return {originalPath:payload.originalPath, name:payload.name, expectedUpdatedAt:previous.updatedAt};
       }
+      payload.expectedUpdatedAt = previous.updatedAt;
       if (payload.isWechat && previous.target === payload.target && previous.qrCodeData === payload.qrCodeData) {
         delete payload.qrCodeData;
       }
@@ -1355,6 +1381,7 @@
 
     function openDeleteModal(paths) {
       state.deletePaths = paths;
+      state.deleteVersions = Object.fromEntries(paths.map(path => [path, findItem(path)?.updatedAt]));
       const preview = paths.slice(0, 4).map((path) => `/${path}`).join('、');
       const suffix = paths.length > 4 ? ` 等 ${paths.length} 项` : '';
       elements['delete-message'].textContent = `确认删除 ${preview}${suffix} 吗？删除后不可恢复。`;
@@ -1362,6 +1389,9 @@
     }
 
     function openEditModal(item) {
+      state.pendingImage.edit = null;
+      elements['edit-save-btn'].disabled = state.saving;
+      elements['edit-qr-file'].value = '';
       elements['edit-name'].value = item.name || '';
       elements['edit-path'].value = item.path;
       elements['edit-path'].dataset.originalPath = item.path;
@@ -1375,7 +1405,7 @@
       elements['edit-decoded-text'].textContent = item.target || '';
       elements['edit-qr-result'].classList.toggle('hidden', !item.qrCodeData);
       updateEditTargetLock();
-      state.initialEdit = readEditFields();
+      state.initialEdit = { ...readEditFields(), updatedAt: item.updatedAt };
       elements['edit-modal'].showModal();
     }
 
@@ -1421,7 +1451,7 @@
     }
 
     async function submitCreate() {
-      if (state.saving) {
+      if (state.saving || state.pendingImage.create) {
         return;
       }
       try {
@@ -1443,7 +1473,7 @@
     }
 
     async function submitEdit() {
-      if (state.saving) {
+      if (state.saving || state.pendingImage.edit) {
         return;
       }
       try {
@@ -1471,11 +1501,14 @@
       try {
         elements['delete-confirm-btn'].disabled = true;
         elements['delete-confirm-btn'].textContent = '删除中...';
-        const result = await request('/api/mappings/bulk-delete', { method: 'POST', body: { paths: state.deletePaths } });
+        const result = await request('/api/mappings/bulk-delete', {
+          method: 'POST', body: { paths: state.deletePaths, expectedVersions: state.deleteVersions }
+        });
         elements['delete-modal'].close();
         clearSelection();
-        const failureText = result.failures && result.failures.length > 0 ? `，失败 ${result.failures.length} 项` : '';
-        showAlert(`已删除 ${result.deletedCount} 项${failureText}`, 'success');
+        const skipped = result.failures?.length ?? 0;
+        const failureText = skipped ? `，${skipped} 项已变化，请重新确认` : '';
+        showAlert(`已删除 ${result.deletedCount} 项${failureText}`, skipped ? 'warning' : 'success');
         await refreshData();
       } catch (error) {
         showAlert(error.message || '删除失败');
@@ -1541,9 +1574,10 @@
     async function logout() {
       try {
         await request('/api/logout', { method: 'POST' });
+        location.replace('/login');
       } catch {
+        showAlert('未能退出登录，请检查网络后重试。');
       }
-      location.href = '/login';
     }
 
     function bindEvents() {
@@ -1566,23 +1600,12 @@
       elements['upload-trigger-btn'].addEventListener('drop', async (event) => {
         event.preventDefault();
         elements['upload-trigger-btn'].classList.remove('dragover');
-        const [file] = event.dataTransfer.files;
-        try {
-          applyCreateDecodeResult(await decodeQrFile(file));
-        } catch (error) {
-          showAlert(error.message || '识别失败');
-        }
+        await importImage('create', event.dataTransfer.files[0]);
       });
       elements['qr-file'].addEventListener('change', async (event) => {
         const [file] = event.target.files;
-        if (!file) {
-          return;
-        }
-        try {
-          applyCreateDecodeResult(await decodeQrFile(file));
-        } catch (error) {
-          showAlert(error.message || '识别失败');
-        }
+        event.target.value = '';
+        await importImage('create', file);
       });
       elements['reset-qr-btn'].addEventListener('click', resetCreateQrResult);
       elements['copy-decoded-btn'].addEventListener('click', copyDecodedText);
@@ -1689,16 +1712,11 @@
       elements['edit-upload-btn'].addEventListener('click', () => elements['edit-qr-file'].click());
       elements['edit-qr-file'].addEventListener('change', async (event) => {
         const [file] = event.target.files;
-        if (!file) {
-          return;
-        }
-        try {
-          applyEditDecodeResult(await decodeQrFile(file));
-        } catch (error) {
-          showAlert(error.message || '识别失败');
-        }
+        event.target.value = '';
+        await importImage('edit', file);
       });
       elements['edit-wechat'].addEventListener('change', updateEditTargetLock);
+      elements['edit-modal'].addEventListener('close', () => { state.pendingImage.edit = null; });
       elements['edit-save-btn'].addEventListener('click', submitEdit);
       elements['delete-confirm-btn'].addEventListener('click', submitDelete);
     }

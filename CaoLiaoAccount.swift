@@ -4,13 +4,12 @@ import WebKit
 @MainActor final class CaoLiaoAccount: ObservableObject {
     enum State: Equatable { case checking, signedOut, connected(String?), offline }
     @Published private(set) var state:State = .checking
-    private var checking=false
+    private var inFlight: Task<Void,Never>?
     static func browser() -> WKWebView {
         let config=WKWebViewConfiguration()
         config.websiteDataStore = .default()
         return WKWebView(frame:CGRect(x:0,y:0,width:800,height:540),configuration:config)
     }
-    private lazy var probe=CaoLiaoAccount.browser()
     private var lastSuccessfulCheck: Date?
     var statusLabel: String {
         switch state {
@@ -22,11 +21,25 @@ import WebKit
     }
     var connected:Bool { if case .connected = state {return true};return false }
 
+    func cancelRefresh() { inFlight?.cancel() }
+
     func refresh(ifStale: Bool = false) async {
+        guard !Task.isCancelled else { return }
+        if let inFlight {
+            await inFlight.value
+            return
+        }
         if ifStale, let lastSuccessfulCheck, Date().timeIntervalSince(lastSuccessfulCheck) < 60 { return }
-        guard !Task.isCancelled, !checking else {return}
-        checking=true
-        defer { checking=false; if Task.isCancelled { probe.stopLoading() } }
+        let task = Task { await checkLogin() }
+        inFlight = task
+        await task.value
+        inFlight = nil
+    }
+
+    private func checkLogin() async {
+        // A failed navigation on a reused web view can leave the previous profile in its DOM.
+        let probe = Self.browser()
+        defer { probe.stopLoading() }
         var request=URLRequest(url:CaoLiao.create)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         probe.load(request)
@@ -34,7 +47,7 @@ import WebKit
         var guestSince:Date?
         while !Task.isCancelled,Date()<deadline {
             do {try await Task.sleep(for:.milliseconds(400))} catch {return}
-            guard !probe.isLoading, probe.url?.host=="cli.im" else {continue}
+            guard !probe.isLoading, let page=probe.url, CaoLiao.isUploadPage(page), page.host=="cli.im" else {continue}
             let script = #"""
                 (() => {
                     const links=Array.from(document.links);
@@ -52,7 +65,7 @@ import WebKit
             if guestSince==nil { guestSince=Date() }
             if let guestSince,Date().timeIntervalSince(guestSince)>1.5 {guard !Task.isCancelled else {return}; lastSuccessfulCheck=Date(); state = .signedOut;return}
         }
-        if !Task.isCancelled {state = .offline}
+        if !Task.isCancelled { lastSuccessfulCheck=nil; state = .offline }
     }
 }
 
@@ -71,6 +84,7 @@ struct CaoLiaoAccountSheet:View {
     let groupName: String?
     let actionTitle: String
     let nextAction: () -> Void
+    @Environment(\.liveLanguage) private var tr
     @Environment(\.dismiss) private var dismiss
     @State private var signIn=false
     @State private var refreshing=false
@@ -80,11 +94,11 @@ struct CaoLiaoAccountSheet:View {
             HStack {
                 if signIn || manage {
                     Button { signIn = false; manage = false } label: { Image(systemName:"chevron.left") }
-                        .accessibilityLabel("返回账号")
+                        .accessibilityLabel(tr("返回账号"))
                 }
-                Text("草料账号").font(.headline)
+                Text(tr("草料账号")).font(.headline)
                 Spacer()
-                Button("完成"){dismiss()}.keyboardShortcut(.cancelAction)
+                Button(tr("完成")){dismiss()}.keyboardShortcut(.cancelAction)
             }.padding()
             Divider()
             if signIn || manage {
@@ -94,31 +108,34 @@ struct CaoLiaoAccountSheet:View {
                 VStack(spacing:16) {
                     Image(systemName:account.connected ? "person.crop.circle.badge.checkmark" : "person.crop.circle")
                         .font(.system(size:38)).foregroundStyle(.secondary)
-                    Text(account.statusLabel).font(.headline)
-                    if account.connected {
+                    Text(tr(account.statusLabel)).font(.headline)
+                    if refreshing || account.state == .checking {
+                        ProgressView().controlSize(.small)
+                    } else if account.connected {
                         if case .connected(let identifier?) = account.state {
                             Text(identifier).foregroundStyle(.secondary)
                         }
                         if let groupName { Text(groupName).lineLimit(1).truncationMode(.middle) }
                         HStack {
-                            Button(actionTitle, action:nextAction).buttonStyle(.borderedProminent)
-                            Button("打开草料后台"){manage=true}
+                            Button(actionTitle, action:nextAction).buttonStyle(LiveAction(primary:true))
+                            Button(tr("打开草料后台")){manage=true}
                         }
-                    } else if refreshing || account.state == .checking {
-                        ProgressView().controlSize(.small)
                     } else if account.state == .offline {
-                        Button("重新检查"){ Task { refreshing=true; await account.refresh(); refreshing=false } }
+                        Button(tr("重新检查")){ Task { refreshing=true; await account.refresh(); refreshing=false } }
                     } else {
-                        Button("微信登录"){signIn=true}.buttonStyle(.borderedProminent)
+                        Button(tr("微信登录")){signIn=true}.buttonStyle(LiveAction(primary:true))
                     }
-                }.padding(.horizontal,20).frame(width:380,height:235)
+                }.padding(.horizontal,20).frame(width:448,height:245)
             }
         }
         .task {
             refreshing=true;await account.refresh();refreshing=false
         }
         .onChange(of:manage) { _, open in
-            if !open { Task { await account.refresh() } }
+            if !open { Task { refreshing=true; await account.refresh(); refreshing=false } }
+        }
+        .onDisappear {
+            if manage || signIn { Task { await account.refresh() } }
         }
         .task(id:signIn) {
             guard signIn else{return}

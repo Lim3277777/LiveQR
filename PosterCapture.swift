@@ -110,8 +110,13 @@ enum PosterCapture {
             guard let value else{seen.insert(key);continue}
             do {
                 guard let target=try await lookup(value) else{retryAfter[key]=Date().addingTimeInterval(120);continue}
-                let matches=library.items.filter{$0.poster==nil && $0.group.target==target}
-                if matches.count==1,let group=matches.first?.group {try library.save(group,poster:value)}
+                guard !Task.isCancelled else { return }
+                let matches=library.items.filter{$0.group.target==target}
+                if matches.count==1,let match=matches.first,match.poster==nil,
+                   pending.contains(where: { $0.group == match.group && $0.createdAt == match.createdAt }),
+                   date >= (match.createdAt ?? .distantPast).addingTimeInterval(-300) {
+                    try library.save(match.group,poster:value)
+                }
                 seen.insert(key)
             } catch {retryAfter[key]=Date().addingTimeInterval(120)}
         }

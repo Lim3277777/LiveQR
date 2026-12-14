@@ -10,6 +10,7 @@ private struct BrandMark: View {
 
 private struct CodePreview: View {
     let text: String
+    @Environment(\.liveLanguage) private var tr
     @State private var rendered: (String, CGImage)?
     var body: some View {
         Group {
@@ -19,7 +20,7 @@ private struct CodePreview: View {
                 Color.white
             }
         }
-        .accessibilityElement().accessibilityLabel("二维码预览")
+        .accessibilityElement().accessibilityLabel(tr("二维码预览"))
         .task(id: text) {
             guard !text.isEmpty, rendered?.0 != text else { return }
             if let ready = QR.cachedPreview(text) {
@@ -35,6 +36,7 @@ private struct CodePreview: View {
 }
 
 private struct Choice: Hashable { let path: String; let online: Bool }
+private struct DetailID: Hashable { let domestic: Bool; let choice: Choice?; let selecting: Bool }
 private enum Panel: Identifiable {
     case edit(GroupCode?, Bool, String), connect, account, domestic(GroupCode,URL,URL)
     var id: String {
@@ -44,24 +46,39 @@ private enum Panel: Identifiable {
 
 @main struct LiveQRApp: App {
     @StateObject private var library = Library()
+    @AppStorage(LiveLanguage.key) private var language = LiveLanguage.chinese
+    @AppStorage(LiveAppearance.key) private var appearance = LiveAppearance.system
     var body: some Scene {
-        Window("活码台", id:"library") { LibraryView().environmentObject(library) }
-            .defaultSize(width:850,height:540)
+        Window(language("活码台"), id:"library") {
+            LibraryView(appearance: $appearance, language: $language)
+                .environmentObject(library)
+                .environment(\.liveLanguage, language)
+                .environment(\.locale, language.locale)
+                .onChange(of: appearance, initial: true) { _, value in value.apply() }
+        }
+            .defaultSize(width:880,height:560)
             .commands { CommandGroup(replacing:.newItem) {
-                Button("新建群活码") { NotificationCenter.default.post(name:.init("newGroupCode"),object:nil) }
+                Button(language("新建群活码")) { NotificationCenter.default.post(name:.init("newGroupCode"),object:nil) }
                     .keyboardShortcut("n")
             } }
     }
 }
 
 private struct LibraryView: View {
+    @Binding var appearance: LiveAppearance
+    @Binding var language: LiveLanguage
+    @Environment(\.liveLanguage) private var tr
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject var lib: Library
     @StateObject private var cn = DomesticLibrary()
     @StateObject private var account = CaoLiaoAccount()
     @State private var posterInbox = PosterInbox()
-    @AppStorage("publishRegion") private var region = "国内"
+    @AppStorage("publishRegion") private var savedRegion = "国内"
+    private var region: String { language.provider(saved: savedRegion) }
+    private var watchPosters: Bool { region == "国内" && cn.items.contains { $0.poster == nil } }
     @State private var selection: Choice?
     private var overseasDrafts:[GroupCode] {
+        guard language.offersCaoLiao else { return lib.drafts }
         var result=lib.drafts
         var ids=Set((result+lib.online).map(\.path))
         let hidden = excluded(overseasExcluded)
@@ -90,15 +107,26 @@ private struct LibraryView: View {
     @State private var notice = ""
     @State private var selecting = false
     @State private var checked = Set<Choice>()
-    @State private var deletion: [Choice] = []
+    private struct Deletion: Equatable {
+        let choice: Choice
+        let domestic: Bool
+        let group: GroupCode
+        let poster: String?
+        let service: URL?
+    }
+    @State private var deletion: [Deletion] = []
     @State private var confirmDeletion = false
     private var availableChoices:[Choice] {
         if region == "国内" { return domesticGroups.map { Choice(path:$0.path,online:false) } }
         return lib.online.map { Choice(path:$0.path,online:true) } + overseasDrafts.map { Choice(path:$0.path,online:false) }
     }
-    private func name(_ key:Choice) -> String {
-        let groups = region == "国内" ? domesticGroups : (key.online ? lib.online : overseasDrafts)
-        return groups.first { $0.path == key.path }?.name ?? key.path
+    private func deletionItem(_ key:Choice) -> Deletion? {
+        let domestic = region == "国内"
+        let groups = domestic ? domesticGroups : (key.online ? lib.online : overseasDrafts)
+        guard let group = groups.first(where: { $0.path == key.path }) else { return nil }
+        return Deletion(choice:key, domestic:domestic, group:group,
+                        poster:domestic ? cn.record(key.path)?.poster : nil,
+                        service:key.online ? lib.hub?.root : nil)
     }
     @AppStorage("domesticExcluded") private var domesticExcluded = Data()
     @AppStorage("overseasExcluded") private var overseasExcluded = Data()
@@ -116,7 +144,7 @@ private struct LibraryView: View {
             guard region != destination else { return }
             regionSelection[region] = selection
             let previous = selection
-            region = destination
+            savedRegion = destination
             selecting = false
             checked.removeAll()
             notice = ""
@@ -131,21 +159,19 @@ private struct LibraryView: View {
                     let published = Set(cn.items.compactMap { $0.poster == nil ? nil : $0.group.path })
                     let groups = domesticGroups
                     let live = groups.filter { published.contains($0.path) }
-                    if !live.isEmpty { Section("已发布") { rows(live,online:false) } }
-                    Section("本机草稿") { rows(groups.filter { !published.contains($0.path) },online:false) }
+                    if !live.isEmpty { Section(tr("已发布")) { rows(live,online:false) } }
+                    Section(tr("本机草稿")) { rows(groups.filter { !published.contains($0.path) },online:false) }
                 } else {
-                    if !lib.online.isEmpty { Section("已发布") { rows(lib.online,online:true) } }
-                    Section("本机草稿") {
+                    if !lib.online.isEmpty { Section(tr("已发布")) { rows(lib.online,online:true) } }
+                    Section(tr("本机草稿")) {
                         rows(overseasDrafts,online:false)
                     }
                 }
             }
             .safeAreaInset(edge:.top) {
-                Picker("发布地区",selection:regionPicker) {
-                    Text("国内").tag("国内"); Text("国外").tag("国外")
-                }.pickerStyle(.segmented).labelsHidden().padding(.horizontal,10).padding(.vertical,8)
+                if language.offersCaoLiao { ProviderPicker(selection: regionPicker) }
             }
-            .navigationTitle("群活码")
+            .navigationTitle(tr("群活码"))
             .safeAreaInset(edge:.bottom) {
                 let domestic = region == "国内"
                 Button {
@@ -154,48 +180,66 @@ private struct LibraryView: View {
                     HStack {
                         Image(systemName: domestic && account.connected ? "person.crop.circle.badge.checkmark" : (domestic ? "person.crop.circle" : "icloud"))
                         VStack(alignment:.leading, spacing:2) {
-                            Text(domestic ? "草料账号" : "Cloudflare 连接")
-                            if domestic { Text(account.statusLabel).font(.caption) }
+                            Text(tr(domestic ? "草料账号" : "Cloudflare 连接")).lineLimit(1)
+                            if domestic { Text(tr(account.statusLabel)).font(.caption) }
                         }
                         Spacer()
                         Image(systemName:"chevron.right").font(.caption2)
                     }.padding(12).contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(.secondary)
-            }.navigationSplitViewColumnWidth(min:175,ideal:200,max:250)
+                }.buttonStyle(MotionStyle()).foregroundStyle(.secondary)
+            }.navigationSplitViewColumnWidth(min:196,ideal:218,max:260)
         } detail: {
             Group {
                 if let g = current, let s = detailChoice {
                     if region == "国内" { domesticDetail(g) } else { detail(g, online:s.online).id(s) }
                 } else if selecting {
-                    Text(checked.isEmpty ? "选择二维码" : "已选 \(checked.count) 项")
+                    Text(checked.isEmpty ? tr("选择二维码") : tr.format("已选 %ld 项", checked.count))
                         .foregroundStyle(.secondary)
                 } else {
                     VStack(spacing:16) {
-                        BrandMark().frame(width:112,height:112)
-                        Text("添加微信群二维码").font(.title2.weight(.semibold))
-                        Button("选择群码截图…") { importingNewImage = true }.buttonStyle(.borderedProminent).controlSize(.large)
+                        BrandMark().frame(width:104,height:104).shadow(color:.black.opacity(0.08), radius:9,y:4)
+                        Text(tr("添加微信群二维码")).font(.title2.weight(.semibold))
+                        Button { importingNewImage = true } label: {
+                            Label(tr("选择群码截图…"), systemImage:"photo")
+                        }.buttonStyle(LiveAction(primary:true, large:true)).padding(.top,4)
                     }.padding(36).frame(maxWidth:.infinity,maxHeight:.infinity)
                 }
-            }.overlay { if hover { RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary,style:StrokeStyle(lineWidth:3,dash:[7])).padding(10).allowsHitTesting(false) } }
+            }
+            .id(DetailID(domestic: region == "国内", choice: detailChoice, selecting: selecting && detailChoice == nil))
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.978)))
+            .frame(maxWidth:.infinity,maxHeight:.infinity)
+            .animation(reduceMotion ? nil : .spring(duration: 0.27, bounce: 0.09), value: region)
+            .animation(reduceMotion ? nil : .spring(duration: 0.27, bounce: 0.09), value: detailChoice)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selecting)
+            .overlay { if hover { RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary,style:StrokeStyle(lineWidth:3,dash:[7])).padding(10).allowsHitTesting(false) } }
             .onDrop(of:[UTType.fileURL, .image], isTargeted:$hover) { providers in
                 guard !busy, panel == nil, let p = providers.first else { return false }
                 importDrop(p); return true
             }
             .toolbar {
-                Button(selecting ? "完成" : "选择") { checked.removeAll(); selecting.toggle() }
+                DisplayControls(appearance: $appearance, language: $language)
+                Button(tr(selecting ? "完成" : "选择")) { checked.removeAll(); selecting.toggle() }
+                    .accessibilityIdentifier("toggleSelection")
                 if selecting {
                     Button(role:.destructive) {
-                        deletion = availableChoices.filter { checked.contains($0) }
+                        deletion = availableChoices.filter { checked.contains($0) }.compactMap(deletionItem)
                         confirmDeletion = !deletion.isEmpty
-                    } label: { Label("删除",systemImage:"trash") }
+                    } label: {
+                        Image(systemName:"trash").frame(width:22,height:22).liveHover(strength:0.12)
+                    }
+                    .buttonBorderShape(.circle)
+                    .help(tr("删除")).accessibilityLabel(tr("删除")).accessibilityIdentifier("deleteCodes")
                     .disabled(checked.isEmpty)
+                } else {
+                    Button { panel = .edit(nil,false,"") } label: {
+                        Image(systemName:"plus").frame(width:22,height:22).liveHover(strength:0.1)
+                    }.help(tr("新建群活码（⌘N）")).accessibilityLabel(tr("新建群活码")).accessibilityIdentifier("newCode")
                 }
-                Button { panel = .edit(nil,false,"") } label:{ Label("新建群活码",systemImage:"plus") }.help("新建群活码（⌘N）")
             }
         }
     }
     private var presented: some View {
-        navigation.frame(minWidth:690,minHeight:450)
+        navigation.frame(minWidth:720,minHeight:486)
         .disabled(busy).overlay { if busy { ProgressView().padding(16).background(.regularMaterial,in:RoundedRectangle(cornerRadius:12)) } }
         .fileImporter(isPresented:$importingNewImage, allowedContentTypes:[.image]) { result in
             do { start(try Importer.image(result.get())) }
@@ -203,31 +247,32 @@ private struct LibraryView: View {
             catch { lib.problem = error.localizedDescription }
         }
         .sheet(item:$panel,content:sheetContent)
-        .alert("活码台", isPresented:Binding(get:{lib.problem != nil},set:{if !$0 { lib.problem = nil }})) { Button("好", role:.cancel) {} } message:{ Text(lib.problem ?? "") }
-        .alert(deletion.count == 1 ? "删除「" + (deletion.first.map(name) ?? "") + "」？" : "删除选中的 \(deletion.count) 个二维码？",
+        .alert(tr("活码台"), isPresented:Binding(get:{lib.problem != nil},set:{if !$0 { lib.problem = nil }})) { Button(tr("好"), role:.cancel) {} } message:{ Text(tr(lib.problem ?? "")) }
+        .alert(deletion.count == 1 ? tr.format("删除「%@」？", deletion.first?.group.name ?? "") : tr.format("删除选中的 %ld 个二维码？", deletion.count),
                isPresented:$confirmDeletion) {
-            Button("取消",role:.cancel) {}
-            Button("删除",role:.destructive) { remove(deletion) }
+            Button(tr("取消"),role:.cancel) {}
+            Button(tr("删除"),role:.destructive) { remove(deletion) }
         } message: {
-            let published = deletion.contains { region == "国内" ? cn.record($0.path)?.poster != nil : $0.online }
-            let names=deletion.count>1 ? deletion.map(name).joined(separator:"、")+"\n" : ""
-            Text(names + (published ? "已分享的固定码将失效。" : "所选草稿将从这台 Mac 删除。"))
+            let published = deletion.contains { $0.poster != nil || $0.choice.online }
+            let names=deletion.count>1 ? deletion.map { $0.group.name }.joined(separator:tr == .english ? ", " : "、")+"\n" : ""
+            Text(names + tr(published ? "已分享的固定码将失效。" : "所选草稿将从这台 Mac 删除。"))
         }
     }
     var body:some View {
         presented.onOpenURL { url in
-            guard url.isFileURL, panel == nil, !busy else { return }
+            guard url.isFileURL, panel == nil, !busy, !confirmDeletion else { return }
             do {
                 let data=try Data(contentsOf:url)
-                if let code=try? PosterCapture.publicCode(data) {
+                if language.offersCaoLiao, let code=try? PosterCapture.publicCode(data) {
+                    busy=true
                     Task {
+                        defer { busy=false }
                         do {
                             let target=try await PosterCapture.publishedTarget(code)
                             let matches=cn.items.filter{$0.group.target==target}
                             guard matches.count==1,let group=matches.first?.group else {throw Problem("请在对应的群详情中选择「导入固定码」。")}
-                            if let previous=cn.record(group.path)?.poster,previous != code {throw Problem("这个群已有另一个固定二维码。")}
                             try cn.save(group,poster:code)
-                            checked.removeAll(); selecting=false; region="国内";selection=Choice(path:group.path,online:false)
+                            checked.removeAll(); selecting=false; savedRegion="国内";selection=Choice(path:group.path,online:false)
                         } catch {lib.problem=error.localizedDescription}
                     }
                 } else {start(try QR.read(data))}
@@ -237,12 +282,15 @@ private struct LibraryView: View {
         .onReceive(NotificationCenter.default.publisher(for:.init("newGroupCode"))) { _ in
             if panel == nil && !busy { panel = .edit(nil,false,"") }
         }
-        .task(id: cn.items.contains { $0.poster == nil }) {
-            guard cn.items.contains(where:{ $0.poster == nil }) else { return }
+        .task(id:watchPosters) {
+            guard watchPosters else { return }
             while !Task.isCancelled {
                 await posterInbox.scan(cn)
                 try? await Task.sleep(for:.seconds(5))
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
+            if region == "国内", panel == nil { Task { await account.refresh(ifStale:true) } }
         }
         .task(id:region == "国内") {
             guard region == "国内" else {return}
@@ -253,7 +301,20 @@ private struct LibraryView: View {
                 if !Task.isCancelled {await account.refresh()}
             }
         }
-        .onAppear { restoreChoice(); if let issue=cn.issue {lib.problem=issue} }
+        .onAppear { restoreChoice(); if language.offersCaoLiao, let issue=cn.issue {lib.problem=issue} }
+        .onChange(of:language) { old, new in
+            guard old.offersCaoLiao != new.offersCaoLiao else { return }
+            let previous = old.provider(saved: savedRegion)
+            regionSelection[previous] = selection
+            selection = regionSelection[region] ?? selection
+            selecting = false
+            checked.removeAll()
+            pendingPublish = nil
+            notice = ""
+            if !new.offersCaoLiao { account.cancelRefresh() }
+            else if let issue = cn.issue { lib.problem = issue }
+            restoreChoice()
+        }
         .task(id:region) {
             guard region == "国外",lib.hub == nil, let url = UserDefaults.standard.string(forKey:"serviceURL"),
                   let secret = try? await Task.detached(operation:{try AccessStore.read(url)}).value, let h = try? Hub(address:url) else { return }
@@ -262,7 +323,7 @@ private struct LibraryView: View {
                 let groups = try await h.groups()
                 guard !Task.isCancelled, region == "国外", lib.hub == nil else { return }
                 lib.hub = h; lib.online = groups
-                if selection == nil { restoreChoice() }
+                restoreChoice()
             } catch { if !Task.isCancelled && region == "国外" { notice = "暂时无法连接固定网址" } }
         }
         .onChange(of:selection) { _,_ in notice = "" }
@@ -273,7 +334,7 @@ private struct LibraryView: View {
                 let selected = current
                 let published = selected.flatMap { cn.record($0.path)?.poster } != nil
                 CaoLiaoAccountSheet(account: account, groupName: selected?.name,
-                                    actionTitle: selected == nil ? "新建群活码" : (published ? "更换群码…" : "发布二维码…")) {
+                                    actionTitle: tr(selected == nil ? "新建群活码" : (published ? "更换群码…" : "发布二维码…"))) {
                     if let selected, !published { openDomestic(selected, CaoLiao.create) }
                     else { panel = .edit(selected, false, "") }
                 }
@@ -327,17 +388,22 @@ private struct LibraryView: View {
             selection=available.first{$0.path==selection?.path} ?? available.first
         }
     }
-    private func remove(_ choices:[Choice]) {
-        let domestic = region == "国内"
+    private func remove(_ choices:[Deletion]) {
+        guard !busy, !choices.isEmpty else { return }
         busy = true
         Task { @MainActor in
             defer { busy=false; restoreChoice() }
             do {
-                for choice in choices {
-                    if domestic {
-                        if let poster=cn.record(choice.path)?.poster {
-                            try await DomesticRemoval.delete(poster:poster, name:name(choice))
-                            guard cn.record(choice.path)?.poster == poster else {throw Problem("所选活码已改变。")}
+                for item in choices {
+                    let choice = item.choice
+                    guard deletionItem(choice) == item else {
+                        throw Problem("所选活码已改变，请重新确认删除。")
+                    }
+                    if item.domestic {
+                        if let poster=item.poster {
+                            try cn.checkOwnership(poster, for:choice.path)
+                            try await DomesticRemoval.delete(poster:poster, name:item.group.name)
+                            guard deletionItem(choice) == item else {throw Problem("所选活码已改变。")}
                             UserDefaults.standard.removeObject(forKey:"editor:"+poster)
                         }
                         try cn.remove(choice.path)
@@ -345,7 +411,7 @@ private struct LibraryView: View {
                     } else {
                         if choice.online {
                             guard let hub=lib.hub else { throw Problem("请连接国外服务。") }
-                            _ = try await hub.request("api/mapping",method:"DELETE",body:JSONEncoder().encode(["path":choice.path]))
+                            try await hub.delete(item.group)
                             lib.online = try await hub.groups()
                             guard !lib.online.contains(where:{$0.path==choice.path}) else { throw Problem("固定码仍在使用。") }
                         } else if lib.drafts.contains(where:{$0.path==choice.path}) {
@@ -363,10 +429,16 @@ private struct LibraryView: View {
         do {
             guard let raw = try Importer.file() else {return}
             let poster = try CaoLiao.poster(raw, group:group)
+            try cn.checkOwnership(poster, for:group.path)
+            busy=true
             Task {
+                defer { busy=false }
                 do {
                     guard try await PosterCapture.publishedTarget(poster) == group.target else {
                         throw Problem("这个固定码里的群邀请与所选群不一致。")
+                    }
+                    guard domesticGroups.first(where: { $0.path == group.path }) == group else {
+                        throw Problem("群记录已变化，请重新导入。")
                     }
                     try cn.save(group,poster:poster)
                     notice = "固定二维码已保存"
@@ -378,26 +450,36 @@ private struct LibraryView: View {
         do { panel = try domesticPanel(g,url) } catch { lib.problem = error.localizedDescription }
     }
     private func domesticPanel(_ g:GroupCode, _ url:URL) throws -> Panel {
-        if url == CaoLiao.create { try cn.save(g) }
+        if url == CaoLiao.create {
+            guard cn.record(g.path)?.poster == nil else { throw Problem("这个群已发布，请打开原固定码。") }
+            try cn.save(g)
+        } else {
+            guard let poster = cn.record(g.path)?.poster else { throw Problem("找不到原固定码。") }
+            try cn.checkOwnership(poster, for:g.path)
+        }
         let dir=FileManager.default.temporaryDirectory.appendingPathComponent("LiveQR-Uploads").appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         let name=g.name.components(separatedBy: CharacterSet(charactersIn:"/:").union(.controlCharacters)).joined(separator:"-")
-        let file=dir.appendingPathComponent(String(name.prefix(80)) + "-群码.png")
-        try QR.png(g.target).write(to:file,options:.atomic)
+        let file=dir.appendingPathComponent(String(name.prefix(80)) + tr("-群码.png"))
+        do { try QR.png(g.target).write(to:file,options:.atomic) }
+        catch {
+            try? FileManager.default.removeItem(at:dir)
+            throw error
+        }
         return .domestic(g,url,file)
     }
     private func domesticDetail(_ g:GroupCode)->some View {
         let poster=cn.record(g.path)?.poster.flatMap(URL.init(string:))
         return VStack(spacing:15) {
             detailHeader(g, url:poster)
-            HStack {
+            LiveActions {
                 if let poster {
-                    publishedActions(poster, name:g.name+"-国内")
+                    publishedActions(poster, name:g.name+tr("-国内"))
                 } else {
-                    Button("发布二维码…"){openDomestic(g,CaoLiao.create)}.buttonStyle(.borderedProminent)
-                    Button("导入固定码…"){importDomesticPoster(g)}
+                    Button(tr("发布二维码…")){openDomestic(g,CaoLiao.create)}.buttonStyle(LiveAction(primary:true))
+                    Button(tr("导入固定码…")){importDomesticPoster(g)}
                 }
-                Button("更换群码…"){panel = .edit(g,false,"")}
+                Button(tr("更换群码…")){panel = .edit(g,false,"")}
             }
             if let poster {
                 verification(g, url:poster) {
@@ -411,7 +493,9 @@ private struct LibraryView: View {
                     }
                 }
             }
-            Text(notice).font(.caption).foregroundStyle(.secondary).frame(height:13)
+            Text(tr(notice)).font(.caption).foregroundStyle(.secondary)
+                .lineLimit(2).frame(minHeight:15).contentTransition(.opacity)
+                .animation(reduceMotion ? nil : .easeOut(duration:0.18), value:notice)
         }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity)
     }
     @ViewBuilder private func detailHeader(_ group:GroupCode, url:URL?) -> some View {
@@ -419,15 +503,15 @@ private struct LibraryView: View {
             .frame(width:172,height:172).padding(12)
             .background(.white,in:RoundedRectangle(cornerRadius:16))
             .overlay(RoundedRectangle(cornerRadius:16).stroke(.secondary.opacity(0.15)))
-        Text(group.name.isEmpty ? group.path : group.name).font(.title2.weight(.semibold))
+        Text(group.name.isEmpty ? group.path : group.name).font(.title2.weight(.semibold)).lineLimit(2).multilineTextAlignment(.center).truncationMode(.middle)
         if let url {
             Text(url.absoluteString).font(.callout.monospaced()).foregroundStyle(.secondary)
                 .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
         }
     }
     @ViewBuilder private func publishedActions(_ url:URL, name:String) -> some View {
-        Button("保存二维码…") { export(url, name:name) }.buttonStyle(.borderedProminent)
-        Button("复制链接") {
+        Button(tr("保存二维码…")) { export(url, name:name) }.buttonStyle(LiveAction(primary:true))
+        Button(tr("复制链接")) {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(url.absoluteString,forType:.string)
             notice = "链接已复制"
@@ -442,7 +526,11 @@ private struct LibraryView: View {
                         if value { checked.insert(key) } else { checked.remove(key) }
                     })).toggleStyle(.checkbox).lineLimit(1)
                 } else {
-                    Label(g.name.isEmpty ? g.path : g.name,systemImage:"person.2").lineLimit(1)
+                    Label {
+                        Text(g.name.isEmpty ? g.path : g.name).lineLimit(1)
+                    } icon: {
+                        Image(systemName:language.offersCaoLiao ? "person.2" : "qrcode").foregroundStyle(.secondary)
+                    }
                 }
             }.tag(key)
         }
@@ -452,43 +540,47 @@ private struct LibraryView: View {
         return VStack(spacing:15) {
             detailHeader(g, url:url)
             if let url {
-                if !g.enabled || !g.expiry.isEmpty { Text(!g.enabled ? "服务端已停用" : "服务端截止日期 " + g.expiry).font(.caption).foregroundStyle(.orange) }
-                HStack {
+                if !g.enabled || !g.expiry.isEmpty { Text(!g.enabled ? tr("服务端已停用") : tr.format("服务端截止日期 %@", g.expiry)).font(.caption).foregroundStyle(.orange) }
+                LiveActions {
                     publishedActions(url, name:g.name)
-                    Button("更换群码…") { panel = .edit(g,true,"") }
+                    Button(tr("更换群码…")) { panel = .edit(g,true,"") }
                 }
                 if let hub = lib.hub {
                     verification(g, url:url) { verify(g, path:g.path, hub:hub) }
                 }
             } else {
-                HStack {
-                    Button(lib.hub == nil ? "开通并发布…" : "发布二维码") {
+                LiveActions {
+                    Button(tr(lib.hub == nil ? "开通并发布…" : "发布二维码")) {
                         if lib.hub == nil { pendingPublish=g; panel = .connect } else { publish(g) }
-                    }.buttonStyle(.borderedProminent)
-                    Button("更换群码…") { panel = .edit(g,false,"") }
+                    }.buttonStyle(LiveAction(primary:true))
+                    Button(tr("更换群码…")) { panel = .edit(g,false,"") }
                 }
             }
-            Text(notice).font(.caption).foregroundStyle(.secondary).frame(height:13)
+            Text(tr(notice)).font(.caption).foregroundStyle(.secondary)
+                .lineLimit(2).frame(minHeight:15).contentTransition(.opacity)
+                .animation(reduceMotion ? nil : .easeOut(duration:0.18), value:notice)
         }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity)
     }
     @ViewBuilder private func verification(_ group: GroupCode, url: URL, action: @escaping () -> Void) -> some View {
         if let check = checks[url], check.target == group.target {
             switch check.status {
             case .checking:
-                HStack { ProgressView().controlSize(.small); Text("正在核对…") }
+                HStack { ProgressView().controlSize(.small); Text(tr("正在核对…")) }
             case .verified:
                 HStack {
-                    Label("已核对", systemImage:"checkmark.circle")
-                    Button("再次核对", action:action)
+                    Label(tr("已核对"), systemImage:"checkmark.circle")
+                    Button(tr("再次核对"), action:action).buttonStyle(MotionStyle())
                 }
             case .failed(let reason):
                 VStack {
-                    Text(reason).font(.caption).textSelection(.enabled)
-                    Button("重新核对", action:action)
+                    Text(tr(reason)).font(.caption).lineLimit(3).multilineTextAlignment(.center).textSelection(.enabled).help(tr(reason))
+                    Button(tr("重新核对"), action:action).buttonStyle(MotionStyle())
                 }
             }
         } else {
-            Button("核对固定码", action:action)
+            Button(action:action) {
+                Label(tr("核对固定码"), systemImage:"checkmark.shield").foregroundStyle(.secondary)
+            }.buttonStyle(MotionStyle())
         }
     }
     private func verify(_ group:GroupCode, path:String, hub:Hub) {
@@ -523,7 +615,7 @@ private struct LibraryView: View {
         }
     }
     private func export(_ url:URL,name:String) {
-        let p = NSSavePanel(); p.allowedContentTypes = [.png]; p.nameFieldStringValue = (name.isEmpty ? "微信群" : name) + "-海报码.png"
+        let p = NSSavePanel(); p.allowedContentTypes = [.png]; p.nameFieldStringValue = (name.isEmpty ? tr("微信群") : name) + tr("-海报码.png")
         p.directoryURL = FileManager.default.urls(for:.downloadsDirectory,in:.userDomainMask).first
         guard p.runModal() == .OK, let dest = p.url else { return }
         do { try QR.png(url.absoluteString).write(to:dest, options:.atomic); notice = "二维码已保存" } catch { lib.problem = error.localizedDescription }
@@ -557,7 +649,7 @@ enum Importer {
         return try QR.read(Data(contentsOf:url))
     }
     @MainActor static func file() throws -> String? {
-        let p = NSOpenPanel(); p.allowedContentTypes = [.image]; p.prompt = "识别群码"
+        let p = NSOpenPanel(); p.allowedContentTypes = [.image]; p.prompt = LiveLanguage.current("识别群码")
         guard p.runModal() == .OK, let url = p.url else { return nil }
         return try QR.read(Data(contentsOf:url))
     }
@@ -571,6 +663,7 @@ enum Importer {
 }
 
 private struct Editor: View {
+    @Environment(\.liveLanguage) private var tr
     @Environment(\.dismiss) var dismiss
     let old:GroupCode?
     let online:Bool
@@ -587,8 +680,8 @@ private struct Editor: View {
     }
     var body: some View {
         VStack(alignment:.leading, spacing:16) {
-            Text(old == nil ? "新建群活码" : "更换群码").font(.title2.bold())
-            TextField("群名称",text:$name).textFieldStyle(.roundedBorder).accessibilityLabel("群名称")
+            Text(tr(old == nil ? "新建群活码" : "更换群码")).font(.title2.bold())
+            TextField(tr("群名称"),text:$name).textFieldStyle(.roundedBorder).accessibilityLabel(tr("群名称"))
                 .focused($nameFocused)
             HStack(spacing:15) {
                 ZStack {
@@ -598,16 +691,16 @@ private struct Editor: View {
                     } else { BrandMark().frame(width:64,height:64) }
                 }.frame(width:90,height:90)
                 VStack(alignment:.leading,spacing:9) {
-                    Button("选择群码截图…") { choosingImage = true }
-                    Button("从剪贴板粘贴") { load { try Importer.paste() } }
+                    Button(tr("选择群码截图…")) { choosingImage = true }.buttonStyle(LiveAction(expanded:true))
+                    Button(tr("从剪贴板粘贴")) { load { try Importer.paste() } }.buttonStyle(LiveAction(expanded:true))
                 }
             }
             if !target.isEmpty { Text(target).font(.caption).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled) }
-            if !message.isEmpty { Text(message).font(.callout).foregroundStyle(.red) }
+            if !message.isEmpty { Text(tr(message)).font(.callout).foregroundStyle(.red) }
             Divider()
             HStack {
-                Spacer(); Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(online ? "更新群码" : (old == nil ? "保存草稿" : "保存")) {
+                Spacer(); Button(tr("取消")) { dismiss() }.buttonStyle(LiveAction()).keyboardShortcut(.cancelAction)
+                Button(tr(online ? "更新群码" : (old == nil ? "保存草稿" : "保存"))) {
                     busy = true
                     Task { @MainActor in
                         defer { busy = false }
@@ -617,9 +710,9 @@ private struct Editor: View {
                             try await commit(g)
                         } catch { message = error.localizedDescription }
                     }
-                }.keyboardShortcut(.defaultAction).disabled(target.isEmpty || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                }.buttonStyle(LiveAction(primary:true)).keyboardShortcut(.defaultAction).disabled(target.isEmpty || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
-        }.padding(24).frame(width:410).disabled(busy).interactiveDismissDisabled(busy)
+        }.padding(24).frame(width:440).disabled(busy).interactiveDismissDisabled(busy)
         .defaultFocus($nameFocused, true)
         .onAppear { nameFocused = true }
         .fileImporter(isPresented:$choosingImage, allowedContentTypes:[.image]) { result in
@@ -638,6 +731,7 @@ private struct Editor: View {
 }
 
 private struct ConnectSheet: View {
+    @Environment(\.liveLanguage) private var tr
     @Environment(\.dismiss) var dismiss
     @StateObject private var publisher=Publisher()
     let connected:(Hub,[GroupCode])->Void
@@ -648,22 +742,22 @@ private struct ConnectSheet: View {
     @State private var task:Task<Void,Never>?
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
-            HStack(spacing:8) { BrandMark().frame(width:34,height:34); Text("开通固定网址").font(.title2.bold()) }
+            HStack(spacing:8) { BrandMark().frame(width:34,height:34); Text(tr("开通固定网址")).font(.title2.bold()) }
             if task == nil {
-                DisclosureGroup("已有自己的服务",isExpanded:$manual) {
-                    VStack(spacing:8) {TextField("服务网址",text:$address); SecureField("管理密码",text:$password)}
+                DisclosureGroup(tr("已有自己的服务"),isExpanded:$manual) {
+                    VStack(spacing:8) {TextField(tr("服务网址"),text:$address); SecureField(tr("管理密码"),text:$password)}
                         .textFieldStyle(.roundedBorder).padding(.top,6)
                 }
             } else {
-                HStack {ProgressView().controlSize(.small); Text(publisher.progress).font(.callout)}
+                HStack {ProgressView().controlSize(.small); Text(tr(publisher.progress)).font(.callout)}
             }
-            if !message.isEmpty { Text(message).foregroundStyle(.red).font(.callout).textSelection(.enabled) }
+            if !message.isEmpty { Text(tr(message)).foregroundStyle(.red).font(.callout).textSelection(.enabled) }
             Divider()
             HStack {
-                Button("取消") {task?.cancel(); publisher.cancel(); dismiss()}.keyboardShortcut(.cancelAction)
+                Button(tr("取消")) {task?.cancel(); publisher.cancel(); dismiss()}.buttonStyle(LiveAction()).keyboardShortcut(.cancelAction)
                 Spacer()
                 if task == nil {
-                    Button(manual ? "连接" : (publisher.managedURL != nil ? "登录 Cloudflare 并更新服务" : "用 Cloudflare 登录并开通")) {
+                    Button(tr(manual ? "连接" : (publisher.managedURL != nil ? "登录 Cloudflare 并更新服务" : "用 Cloudflare 登录并开通"))) {
                         message=""
                         publisher.progress=manual ? "正在连接…" : "准备授权…"
                         task=Task { @MainActor in
@@ -673,6 +767,7 @@ private struct ConnectSheet: View {
                                 if manual {
                                     let h=try Hub(address:address); try await h.login(password)
                                     let groups=try await h.groups()
+                                    try Task.checkCancellation()
                                     try AccessStore.write(password,key:h.root.absoluteString)
                                     UserDefaults.standard.set(h.root.absoluteString,forKey:"serviceURL")
                                     pair=(h,groups)
@@ -680,9 +775,9 @@ private struct ConnectSheet: View {
                                 if !Task.isCancelled { connected(pair.0,pair.1) }
                             } catch { if !Task.isCancelled {message=error.localizedDescription} }
                         }
-                    }.keyboardShortcut(.defaultAction).disabled(manual && (password.isEmpty || address.isEmpty))
+                    }.buttonStyle(LiveAction(primary:true)).keyboardShortcut(.defaultAction).disabled(manual && (password.isEmpty || address.isEmpty))
                 }
             }
-        }.padding(24).frame(width:440).interactiveDismissDisabled(task != nil)
+        }.padding(24).frame(width:500).interactiveDismissDisabled(task != nil)
     }
 }

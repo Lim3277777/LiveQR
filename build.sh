@@ -18,9 +18,12 @@ for size in 16 32 128 256 512; do
  done
 done
 iconutil -c icns "$tmp/AppIcon.iconset" -o "$dest/Contents/Resources/MonoIcon.icns"
-swiftc -parse-as-library -O -target arm64-apple-macos14.0 Core.swift Publish.swift PosterCapture.swift PosterUpdate.swift CaoLiaoAccount.swift DomesticRemoval.swift Domestic.swift App.swift -o "$dest/Contents/MacOS/LiveQR"
+swiftc -parse-as-library -O -target arm64-apple-macos14.0 Appearance.swift Core.swift Publish.swift PosterCapture.swift PosterUpdate.swift CaoLiaoAccount.swift DomesticRemoval.swift Domestic.swift App.swift -o "$dest/Contents/MacOS/LiveQR"
 cp Resources/MonoIcon.png "$dest/Contents/Resources/Brand.png"
 cp Resources/{publish.mjs,update-poster.js} "$dest/Contents/Resources/"
+for language in zh-Hans en ja ko es fr de; do
+  ditto "Resources/$language.lproj" "$dest/Contents/Resources/$language.lproj"
+done
 ditto Resources/Web "$dest/Contents/Resources/Web"
 runtime="$tmp/publisher-runtime"
 mkdir "$runtime"
@@ -50,6 +53,7 @@ cat > "$dest/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>org.liveqr.mac</string>
+<key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
 <key>CFBundleDisplayName</key><string>活码台</string>
 <key>CFBundleName</key><string>活码台</string>
 <key>CFBundleExecutable</key><string>LiveQR</string>
@@ -61,8 +65,8 @@ cat > "$dest/Contents/Info.plist" <<'PLIST'
 <key>LSItemContentTypes</key><array><string>public.image</string></array>
 </dict></array>
 <key>CFBundleIconFile</key><string>MonoIcon</string>
-<key>CFBundleShortVersionString</key><string>1.6.5</string>
-<key>CFBundleVersion</key><string>13</string>
+<key>CFBundleShortVersionString</key><string>1.7.0</string>
+<key>CFBundleVersion</key><string>15</string>
 <key>NSDownloadsFolderUsageDescription</key><string>自动识别下载的草料活码，并归入对应的群。</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>

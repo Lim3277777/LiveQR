@@ -1,6 +1,7 @@
 import { spawn, execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
@@ -33,11 +34,29 @@ function invoke(args, extra={}) {
             if (/EADDRINUSE/.test(cause)) return reject(Error('登录窗口正被占用，请稍后重试。'));
             if (/denied|cancel|timed out|timeout/i.test(cause) || args[0]==='login') return reject(Error('登录未完成。请在浏览器中允许授权，再重试。'));
             const apiCode=cause.match(/\[code:\s*(\d+)\]/i)?.[1];
-            reject(Error('Cloudflare '+(args[0]==='deploy'?'部署网页':'授权')+'失败'+(apiCode?'（错误 '+apiCode+'）':'')+'。请检查账号权限和网络后重试。'));
+            const error = Error(args[0] === 'deploy'
+                ? 'Cloudflare 部署失败。请检查账号权限和网络后重试。'
+                : 'Cloudflare 授权失败。请检查账号权限和网络后重试。');
+            error.apiCode = apiCode;
+            reject(error);
         });
     });
 }
-async function passwordInput(){let data='';for await(const b of process.stdin)data+=b;return JSON.parse(data)}
+async function passwordInput(){
+    let data='';
+    for await(const b of process.stdin)data+=b;
+    try {return JSON.parse(data)}
+    catch {throw Error('本机连接信息无效。')}
+}
+async function saveAccount(path,id) {
+    const temporary=path+'.'+randomUUID()+'.tmp';
+    try {
+        await fs.writeFile(temporary,JSON.stringify({id}),{mode:0o600,flag:'wx'});
+        await fs.rename(temporary,path);
+    } finally {
+        await fs.rm(temporary,{force:true});
+    }
+}
 function writeConfig(dir,name,db){
     const cfg={name,main:'./index.js',compatibility_date:'2025-03-10',workers_dev:true,
         d1_databases:[{binding:'DB',database_name:name,database_id:db}],
@@ -45,8 +64,8 @@ function writeConfig(dir,name,db){
     return fs.writeFile(join(dir,'wrangler.json'),JSON.stringify(cfg),{mode:0o600});
 }
 try {
-    const {password,instance,dryRun,updateURL}=await passwordInput();
-    if (!/^[a-f0-9]{16}$/.test(instance) || password.length<32) throw Error('本机连接信息无效。');
+    const {password,instance,dryRun,updateURL,accountPrompt}=await passwordInput();
+    if (!/^[a-f0-9]{16}$/.test(instance) || typeof password!=='string' || password.length<32) throw Error('本机连接信息无效。');
     const name='liveqr-'+instance;
     const project=join(tmp,'web');
     await fs.cp(join(here,'Web'),project,{recursive:true});
@@ -59,8 +78,11 @@ try {
     } else {
         step('请在浏览器登录 Cloudflare 并允许授权…');
         await invoke(['login','--browser','--scopes','account:read','user:read','workers_scripts:write','d1:write']);
-        const auth=JSON.parse(await invoke(['auth','token','--json']));
-        if(auth.type!=='oauth'||!auth.token) throw Error('未取得本次登录授权。');
+        const response=await invoke(['auth','token','--json']);
+        let auth;
+        try { auth=JSON.parse(response) }
+        catch { throw Error('未取得本次登录授权。') }
+        if(auth?.type!=='oauth'||!auth.token) throw Error('未取得本次登录授权。');
         async function api(path,method='GET',body) {
             const r=await fetch('https://api.cloudflare.com/client/v4'+path,{method,redirect:'error',signal:AbortSignal.timeout(25000),
                 headers:{Authorization:'Bearer '+auth.token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
@@ -82,12 +104,12 @@ try {
         if(!account&&accounts.length===1)account=accounts[0];
         if(!account){
             const opts=accounts.map(a=>a.name+' ('+a.id.slice(-6)+')');
-            const script='on run argv\nset chosen to choose from list argv with prompt "选择存放群活码的 Cloudflare 账号"\nif chosen is false then return ""\nreturn item 1 of chosen\nend run';
-            const {stdout}=await runFile('/usr/bin/osascript',['-e',script,...opts]);
+            const script='on run argv\nset chosen to choose from list (items 2 thru -1 of argv) with prompt (item 1 of argv)\nif chosen is false then return ""\nreturn item 1 of chosen\nend run';
+            const {stdout}=await runFile('/usr/bin/osascript',['-e',script,accountPrompt||'选择存放群活码的 Cloudflare 账号',...opts]);
             account=accounts[opts.indexOf(stdout.trim())];
             if(!account)throw Error('已取消选择账号。');
         }
-        await fs.writeFile(statePath,JSON.stringify({id:account.id}),{mode:0o600});
+        if(!saved)await saveAccount(statePath,account.id);
         const root='/accounts/'+account.id;
         step('正在准备固定网址…');
         let sub;
@@ -109,7 +131,7 @@ try {
         let exists=true;
         try{
             const settings=await api(root+'/workers/scripts/'+name+'/settings');
-            if(updateURL && !settings.bindings?.some(b=>b.type==='d1' && b.name==='DB' && (b.id ?? b.database_id)===db.uuid))
+            if(!settings.bindings?.some(b=>b.type==='d1' && b.name==='DB' && (b.id ?? b.database_id)===db.uuid))
                 throw Error('服务实际使用的数据库与预期不符，已停止更新。');
         }
         catch(e){if(e.status!==404 && e.code!==10007)throw e;exists=false}
@@ -125,5 +147,5 @@ try {
         await api(root+'/workers/scripts/'+name+'/subdomain','POST',{enabled:true});
         emit({url});
     }
-} catch(e) {if(!stopped)emit({error:String(e.message).slice(0,450)});process.exitCode=1}
+} catch(e) {if(!stopped)emit({error:String(e.message).slice(0,450),apiCode:e.apiCode});process.exitCode=1}
 finally {await fs.rm(tmp,{recursive:true,force:true})}

@@ -26,9 +26,10 @@ function service(oldSchema = false) {
   }
   const env = {DB:{prepare}, PASSWORD:'fixture-password', ASSETS:{fetch:async () => new Response('', {status:404})}};
   let cookie;
-  async function request(path, method = 'GET', body) {
+  async function request(path, method = 'GET', body, language) {
     const pending = [];
     const headers = cookie && path.startsWith('/api/') ? {cookie} : {};
+    if (language) headers['Accept-Language'] = language;
     const res = await worker.fetch(new Request(new URL(path, 'https://example.org'), {
       method, headers, body:JSON.stringify(body),
     }), env, {waitUntil:p => pending.push(p)});
@@ -42,7 +43,10 @@ function service(oldSchema = false) {
 test('migration preserves an existing link and a normal visit runs only two statements', async () => {
   const site = service(true);
   try {
-    assert.equal((await site.request('/old')).headers.get('location'), 'https://example.org/original');
+    const redirect = await site.request('/old');
+    assert.equal(redirect.headers.get('location'), 'https://example.org/original');
+    assert.equal(redirect.headers.get('cache-control'), 'no-store');
+    assert.equal(redirect.headers.get('referrer-policy'), 'no-referrer');
     site.statements.length = 0;
     assert.equal((await site.request('/old')).status, 302);
     assert.deepEqual(site.statements.map(s=>s.split(/\s/)[0]), ['SELECT','UPDATE']);
@@ -70,6 +74,8 @@ test('dates, rename, image replacement, and the original printed URL', async () 
     assert.equal((await change({...group,target:'https://example.org/b',qrCodeData:'image-B'})).status,200);
     const page = await site.request('/poster');
     assert.equal(page.status,200);
+    assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+    assert.match(page.headers.get('content-security-policy'), /img-src 'self' data:/);
     assert.match(await page.text(), /src="image-B"/);
   } finally { site.sqlite.close(); }
 });
@@ -99,4 +105,76 @@ test('admin sessions require configuration and expire on the server', async t =>
   const now = Date.now();
   t.mock.method(Date, 'now', () => now + 24*60*60*1000);
   assert.equal((await session(env,cookie)).status, 401);
+});
+
+test('a stale editor cannot overwrite or delete a newer QR image, even in one millisecond', async t => {
+  const site = service();
+  try {
+    assert.equal((await (await site.login()).json()).supportsConditionalWrites, true);
+    const create = {path:'fixed', name:'First', isWechat:true, target:'https://example.org/a', qrCodeData:'fixture-a'};
+    const original = await (await site.request('/api/mapping','POST',create)).json();
+    t.mock.method(Date, 'now', () => Date.parse(original.updatedAt));
+    const change = fields => site.request('/api/mapping','PUT',{originalPath:create.path, expectedUpdatedAt:original.updatedAt, ...fields});
+    const renamed = await (await change({name:'Second'})).json();
+    assert.notEqual(renamed.updatedAt, original.updatedAt);
+    assert.equal((await change({name:'Stale'})).status,409);
+    const replacement = {...create,target:'https://example.org/b',qrCodeData:'fixture-b'};
+    assert.equal((await change(replacement)).status,409);
+    const updated = await (await change({...replacement,expectedUpdatedAt:renamed.updatedAt})).json();
+    assert.notEqual(updated.updatedAt,renamed.updatedAt);
+    const remove = expectedUpdatedAt => site.request('/api/mapping','DELETE',{path:create.path,expectedUpdatedAt});
+    assert.equal((await remove(renamed.updatedAt)).status,409);
+    assert.match(await (await site.request('/fixed')).text(), /src="fixture-b"/);
+    assert.equal((await remove(updated.updatedAt)).status,200);
+    assert.equal((await remove(updated.updatedAt)).status,409);
+    assert.equal((await site.request('/fixed')).status,404);
+  } finally { site.sqlite.close(); }
+});
+
+test('batch deletion counts only matching records and preserves newer data', async () => {
+  const site = service();
+  try {
+    await site.login();
+    const create = async path => (await site.request('/api/mapping','POST',{path,target:'https://example.org/'})).json();
+    const [a,b] = await Promise.all([create('one'), create('two')]);
+    await site.request('/api/mapping','PUT',{originalPath:b.path,name:'Edited'});
+    const remove = body => site.request('/api/mappings/bulk-delete','POST',body);
+    const paths = [a.path,b.path,'missing',a.path];
+    const expectedVersions = { one:a.updatedAt, two:b.updatedAt };
+    assert.equal((await remove({paths,expectedVersions})).status,400);
+    assert.equal((await site.request('/one')).status,302);
+    const result = await (await remove({paths,expectedVersions:{...expectedVersions,missing:a.updatedAt}})).json();
+    assert.equal(result.deletedCount,1);
+    assert.deepEqual(result.deletedPaths, ['one']);
+    assert.deepEqual(result.failures.map(item => item.path), ['two','missing']);
+    assert.equal((await site.request('/two')).status,302);
+    assert.equal((await site.request('/one')).status,404);
+    const legacy = await (await remove({paths})).json();
+    assert.deepEqual(legacy.deletedPaths,['two']);
+    assert.equal(legacy.deletedCount,1);
+  } finally { site.sqlite.close(); }
+});
+
+test('public pages localize default text and preserve the QR image and author text', async () => {
+  const site = service();
+  try {
+    await site.login();
+    const item = {path:'scan', target:'https://example.org/qr', isWechat:true, qrCodeData:'test-image'};
+    assert.equal((await site.request('/api/mapping','POST',item)).status, 201);
+    for (const lang of ['zh','en','ja','ko','fr','es','de']) {
+      const res = await site.request('/scan', 'GET', undefined, 'xx, ' + lang + '-XX;q=0.9, en;q=0.5');
+      assert.equal(res.headers.get('vary'), 'Accept-Language');
+      const html = await res.text();
+      assert.ok(html.includes('<html lang="' + lang + '">'));
+      assert.match(html, /class="qr" src="test-image"/);
+      assert.doesNotMatch(html, /wechat|微信群/i);
+    }
+    const update = fields => site.request('/api/mapping', 'PUT', {...item, originalPath:item.path, ...fields});
+    assert.equal((await update({announcementHtml:'<p>Custom note</p>'})).status, 200);
+    assert.match(await (await site.request('/scan', 'GET', undefined, 'fr')).text(), /Custom note/);
+    assert.equal((await update({expiry:'2020-01-01'})).status, 200);
+    const expired = await site.request('/scan','GET',undefined,'ja;q=0, de-DE');
+    assert.equal(expired.status, 404);
+    assert.match(await expired.text(), /Link abgelaufen/);
+  } finally { site.sqlite.close(); }
 });
