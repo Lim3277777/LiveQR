@@ -66,6 +66,10 @@
 "深色" = "Dunkel";
 "外观与语言" = "Darstellung und Sprache";
 "外观" = "Darstellung";
+"Dock 图标" = "Dock-Symbol";
+"与访达一致" = "Wie im Finder";
+"跟随应用" = "Wie in der App";
+"系统图标设置…" = "Systemeinstellungen für Symbole…";
 "语言" = "Sprache";
 "二维码内容为空。" = "Der QR-Code ist leer.";
 "这段内容太长，无法生成二维码。" = "Der Inhalt ist für einen QR-Code zu lang.";

@@ -66,6 +66,10 @@
 "深色" = "Sombre";
 "外观与语言" = "Apparence et langue";
 "外观" = "Apparence";
+"Dock 图标" = "Icône du Dock";
+"与访达一致" = "Selon Finder";
+"跟随应用" = "Selon l’app";
+"系统图标设置…" = "Réglages des icônes du système…";
 "语言" = "Langue";
 "二维码内容为空。" = "Le code QR est vide.";
 "这段内容太长，无法生成二维码。" = "Le contenu est trop long pour un code QR.";

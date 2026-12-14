@@ -66,6 +66,10 @@
 "深色" = "Dark";
 "外观与语言" = "Appearance and Language";
 "外观" = "Appearance";
+"Dock 图标" = "Dock icon";
+"与访达一致" = "Match Finder";
+"跟随应用" = "Match app";
+"系统图标设置…" = "System icon settings…";
 "语言" = "Language";
 "二维码内容为空。" = "The QR code is empty.";
 "这段内容太长，无法生成二维码。" = "This content is too long for a QR code.";

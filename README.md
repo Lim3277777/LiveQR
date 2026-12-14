@@ -12,7 +12,9 @@
 
 点窗口右上角的半黑半白圆、太阳或月亮图标。在这里可以选择「跟随系统」「浅色」或「深色」，也可以切换简体中文、英语、日语、韩语、西班牙语、法语和德语。设置会自动保存。macOS 26 及以上使用原生液态玻璃，较早版本使用系统材质。
 
-窗口和运行中的 Dock 图标随应用外观切换。浅色用白底黑标，深色用黑底白标。macOS 26 及以上的桌面和访达图标遵循系统的图标样式。二维码预览和导出始终保持白底黑码。
+**Dock 图标**默认与访达一致。选「跟随应用」，运行中的 Dock 图标会随窗口切换黑白配色。改回「与访达一致」即可恢复系统图标。二维码预览和导出始终保持白底黑码。
+
+在 macOS 26 及以上版本，若希望桌面快捷方式、访达和 Dock 一起随系统变色，请保留「与访达一致」，从「Dock 图标」菜单打开「系统图标设置…」，在「图标与小组件样式」里选「深色」→「自动」。这项系统设置也会影响其他应用和小组件。活码台不会自动修改它。
 
 ### 第一次发布
 
@@ -76,7 +78,9 @@ You need an Apple Silicon Mac running macOS 14 or later. Download the archive en
 
 Click the half-filled circle, sun, or moon in the upper-right corner. In the menu next to the globe, choose **English**. You can also select Simplified Chinese, Japanese, Korean, Spanish, French, or German. Choose **System**, **Light**, or **Dark** for appearance. LiveQR remembers your settings. The controls use Liquid Glass on macOS 26 and later and standard materials on earlier versions.
 
-The logo in the window and the Dock icon follow the app’s appearance while LiveQR is running. Light mode uses black on white. Dark mode reverses the colors. On macOS 26 and later, Finder and desktop icons follow the system icon style. QR previews and exports stay black on white.
+The **Dock icon** defaults to **Match Finder**. Choose **Match app** to switch the running Dock icon between black and white with the window. Choose **Match Finder** again to restore the system icon. QR previews and exports stay black on white.
+
+On macOS 26 and later, keep **Match Finder** to sync the desktop alias, Finder, and Dock with macOS appearance. Open **System icon settings…** from the **Dock icon** menu and choose **Dark** → **Auto** under **Icon & widget style**. This affects other apps and widgets too. LiveQR never changes that setting automatically.
 
 ### Publish your first QR code
 

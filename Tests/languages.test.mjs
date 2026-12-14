@@ -27,7 +27,7 @@ test('Cloudflare-only languages have matching, unique entries and safe format ar
   const english = readCatalog('en');
   assert.equal(english.get('新建群活码'), 'New QR Code');
   assert.equal(english.get('添加微信群二维码'), 'Add a QR Code');
-  for (const required of ['外观与语言','跟随系统','深色','浅色','语言','删除「%@」？','删除选中的 %ld 个二维码？','开通并发布…','核对固定码']) {
+  for (const required of ['外观与语言','Dock 图标','与访达一致','跟随应用','系统图标设置…','跟随系统','深色','浅色','语言','删除「%@」？','删除选中的 %ld 个二维码？','开通并发布…','核对固定码']) {
     assert.ok(english.has(required), required);
   }
   for (const language of languages.slice(1)) {

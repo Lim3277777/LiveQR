@@ -101,17 +101,30 @@ enum LiveAppearance: String, CaseIterable {
     }
 }
 
-@MainActor final class DockIconDelegate: NSObject, NSApplicationDelegate {
+@MainActor final class DockIconController {
+    static let key = "dockIconFollowsApp"
     private var observation: NSKeyValueObservation?
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        // Observe the app, so the Dock also updates while the window is closed.
-        observation = NSApp.observe(\.effectiveAppearance, options: [.initial, .new]) { _, _ in
-            DispatchQueue.main.async {
-                let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                if let icon = BrandIcon.image(dark: dark) { NSApp.applicationIconImage = icon }
-            }
+    func followApp(_ enabled: Bool) {
+        guard enabled != (observation != nil) else { return }
+        guard enabled else {
+            observation?.invalidate()
+            observation = nil
+            // Restore the system icon, including future Finder style changes.
+            NSApp.applicationIconImage = nil
+            return
         }
+        observation = NSApp.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { [weak self] in self?.refresh() }
+        }
+        refresh()
+    }
+
+    private func refresh() {
+        // A queued appearance event may arrive after the override was disabled.
+        guard observation != nil else { return }
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        if let icon = BrandIcon.image(dark: dark) { NSApp.applicationIconImage = icon }
     }
 }
 
@@ -139,6 +152,7 @@ struct DisplayPanel: View {
     @Binding var appearance: LiveAppearance
     @Binding var language: LiveLanguage
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(DockIconController.key) private var followsApp = false
     @Namespace private var selection
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -173,18 +187,47 @@ struct DisplayPanel: View {
             .animation(reduceMotion ? nil : .spring(duration: 0.29, bounce: 0.16), value: appearance)
             Divider().padding(.vertical, 2)
             HStack {
+                Label(language("Dock 图标"), systemImage: "dock.rectangle").font(.headline)
+                Spacer()
+                Menu {
+                    Picker(language("Dock 图标"), selection: $followsApp) {
+                        Text(language("与访达一致")).tag(false)
+                        Text(language("跟随应用")).tag(true)
+                    }
+                    .pickerStyle(.inline)
+                    if #available(macOS 26, *),
+                       let url = URL(string: "x-apple.systempreferences:com.apple.Appearance-Settings.extension") {
+                        Divider()
+                        Link(language("系统图标设置…"), destination: url)
+                    }
+                } label: {
+                    Text(language(followsApp ? "跟随应用" : "与访达一致")).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .controlSize(.large).frame(width: 164, alignment: .trailing)
+                .accessibilityLabel(language("Dock 图标"))
+                .accessibilityValue(language(followsApp ? "跟随应用" : "与访达一致"))
+                .accessibilityIdentifier("dockIconMode")
+            }
+            HStack {
                 Label(language("语言"), systemImage: "globe").font(.headline)
                 Spacer()
-                Picker(language("语言"), selection: $language) {
-                    ForEach(LiveLanguage.allCases, id: \.self) { option in
-                        Text(verbatim: option.name).tag(option)
+                Menu {
+                    Picker(language("语言"), selection: $language) {
+                        ForEach(LiveLanguage.allCases, id: \.self) { option in
+                            Text(verbatim: option.name).tag(option)
+                        }
                     }
+                    .pickerStyle(.inline)
+                } label: {
+                    Text(verbatim: language.name).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .pickerStyle(.menu).labelsHidden().controlSize(.large).frame(width: 136)
+                .controlSize(.large).frame(width: 164, alignment: .trailing)
+                .accessibilityLabel(language("语言"))
+                .accessibilityValue(language.name)
                 .accessibilityIdentifier("language")
             }
         }
-        .padding(18).frame(width: 292)
+        .padding(18).frame(width: 336)
     }
 }
 

@@ -47,7 +47,8 @@ private enum Panel: Identifiable {
 }
 
 @main struct LiveQRApp: App {
-    @NSApplicationDelegateAdaptor(DockIconDelegate.self) private var dockIcon
+    @State private var dockIcon = DockIconController()
+    @AppStorage(DockIconController.key) private var followsApp = false
     @StateObject private var library = Library()
     @AppStorage(LiveLanguage.key) private var language = LiveLanguage.chinese
     @AppStorage(LiveAppearance.key) private var appearance = LiveAppearance.system
@@ -58,6 +59,9 @@ private enum Panel: Identifiable {
                 .environment(\.liveLanguage, language)
                 .environment(\.locale, language.locale)
                 .onChange(of: appearance, initial: true) { _, value in value.apply() }
+                .onChange(of: followsApp, initial: true) { _, value in
+                    dockIcon.followApp(value)
+                }
         }
             .defaultSize(width:880,height:560)
             .commands { CommandGroup(replacing:.newItem) {
