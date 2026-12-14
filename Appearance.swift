@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreImage
 
 enum LiveLanguage: String, CaseIterable {
     case chinese = "zh-Hans", english = "en", japanese = "ja", korean = "ko"
@@ -78,6 +79,38 @@ enum LiveAppearance: String, CaseIterable {
         case .system: NSApp.appearance = nil
         case .light: NSApp.appearance = NSAppearance(named: .aqua)
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+// Keep the transparent margin intact. Only the bundled logo is inverted.
+@MainActor enum BrandIcon {
+    private static let light = Bundle.main.url(forResource: "Brand", withExtension: "png")
+        .flatMap { NSImage(contentsOf: $0) }
+    private static let dark: NSImage? = {
+        guard let source = light,
+              let cg = source.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let inverted = CIImage(cgImage: cg).applyingFilter("CIColorInvert")
+        guard let result = CIContext(options: [.useSoftwareRenderer: true])
+            .createCGImage(inverted, from: inverted.extent) else { return nil }
+        return NSImage(cgImage: result, size: source.size)
+    }()
+
+    static func image(dark useDark: Bool) -> NSImage? {
+        useDark ? (dark ?? light) : light
+    }
+}
+
+@MainActor final class DockIconDelegate: NSObject, NSApplicationDelegate {
+    private var observation: NSKeyValueObservation?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Observe the app, so the Dock also updates while the window is closed.
+        observation = NSApp.observe(\.effectiveAppearance, options: [.initial, .new]) { _, _ in
+            DispatchQueue.main.async {
+                let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                if let icon = BrandIcon.image(dark: dark) { NSApp.applicationIconImage = icon }
+            }
         }
     }
 }

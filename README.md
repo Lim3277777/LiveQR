@@ -12,6 +12,8 @@
 
 点窗口右上角的半黑半白圆、太阳或月亮图标。在这里可以选择「跟随系统」「浅色」或「深色」，也可以切换简体中文、英语、日语、韩语、西班牙语、法语和德语。设置会自动保存。macOS 26 及以上使用原生液态玻璃，较早版本使用系统材质。
 
+窗口和运行中的 Dock 图标随应用外观切换。浅色用白底黑标，深色用黑底白标。macOS 26 及以上的桌面和访达图标遵循系统的图标样式。二维码预览和导出始终保持白底黑码。
+
 ### 第一次发布
 
 1. 在左侧选择「草料」或「Cloudflare」。
@@ -40,7 +42,7 @@
 
 ### 从源码构建
 
-安装 Xcode 命令行工具和带 npm 的官方 arm64 Node.js 22.12 或更新版本。首次构建需要联网下载锁文件指定的依赖。在项目根目录运行以下命令。
+安装 Xcode 命令行工具和带 npm 的官方 arm64 Node.js 22.12 或更新版本。如需桌面图标支持深浅切换，请选用完整的 Xcode 26 或更新版本。首次构建需要联网下载锁文件指定的依赖。在项目根目录运行以下命令。
 
 ```sh
 ./build.sh
@@ -74,6 +76,8 @@ You need an Apple Silicon Mac running macOS 14 or later. Download the archive en
 
 Click the half-filled circle, sun, or moon in the upper-right corner. In the menu next to the globe, choose **English**. You can also select Simplified Chinese, Japanese, Korean, Spanish, French, or German. Choose **System**, **Light**, or **Dark** for appearance. LiveQR remembers your settings. The controls use Liquid Glass on macOS 26 and later and standard materials on earlier versions.
 
+The logo in the window and the Dock icon follow the app’s appearance while LiveQR is running. Light mode uses black on white. Dark mode reverses the colors. On macOS 26 and later, Finder and desktop icons follow the system icon style. QR previews and exports stay black on white.
+
 ### Publish your first QR code
 
 1. Press **⌘N**, enter a name, and choose an image of a QR code containing an HTTP or HTTPS link.
@@ -101,7 +105,7 @@ If you set up Cloudflare on this Mac, click **Cloudflare** at the bottom of the 
 
 ### Build from source
 
-Install the Xcode Command Line Tools and an official arm64 build of Node.js 22.12 or later with npm. The first build downloads the dependencies pinned in the lockfile. Run these commands from the repository root.
+Install the Xcode Command Line Tools and an official arm64 build of Node.js 22.12 or later with npm. Use the full Xcode 26 or later to build adaptive Finder icons. The first build downloads the dependencies pinned in the lockfile. Run these commands from the repository root.
 
 ```sh
 ./build.sh

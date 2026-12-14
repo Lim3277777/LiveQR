@@ -10,14 +10,25 @@ fi
 mkdir -p "$dest/Contents/"{MacOS,Resources}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/AppIcon.iconset"
-for size in 16 32 128 256 512; do
- for scale in 1 2; do
-  suffix=""; if [[ "$scale" == 2 ]]; then suffix="@2x"; fi
-  sips -z "$((size*scale))" "$((size*scale))" Resources/MonoIcon.png --out "$tmp/AppIcon.iconset/icon_${size}x${size}${suffix}.png" >/dev/null
- done
-done
-iconutil -c icns "$tmp/AppIcon.iconset" -o "$dest/Contents/Resources/MonoIcon.icns"
+resources="$dest/Contents/Resources"
+# Icon Composer assets require full Xcode 26 or later.
+sdk=$(xcrun --sdk macosx --show-sdk-version)
+if xcrun --find actool >/dev/null 2>&1 && (( ${sdk%%.*} >= 26 )); then
+  xcrun actool --compile "$resources" --platform macosx --target-device mac \
+    --minimum-deployment-target 14.0 --app-icon LiveQR --warnings --errors \
+    --output-partial-info-plist "$tmp/icons.plist" Resources/LiveQR.icon
+  rm -f "$resources/MonoIcon.icns"
+else
+  rm -f "$resources/Assets.car" "$resources/LiveQR.icns"
+  mkdir "$tmp/AppIcon.iconset"
+  for size in 16 32 128 256 512; do
+   for scale in 1 2; do
+    suffix=""; if [[ "$scale" == 2 ]]; then suffix="@2x"; fi
+    sips -z "$((size*scale))" "$((size*scale))" Resources/MonoIcon.png --out "$tmp/AppIcon.iconset/icon_${size}x${size}${suffix}.png" >/dev/null
+   done
+  done
+  iconutil -c icns "$tmp/AppIcon.iconset" -o "$resources/MonoIcon.icns"
+fi
 swiftc -parse-as-library -O -target arm64-apple-macos14.0 Appearance.swift Core.swift Publish.swift PosterCapture.swift PosterUpdate.swift CaoLiaoAccount.swift DomesticRemoval.swift Domestic.swift App.swift -o "$dest/Contents/MacOS/LiveQR"
 cp Resources/MonoIcon.png "$dest/Contents/Resources/Brand.png"
 cp Resources/{publish.mjs,update-poster.js} "$dest/Contents/Resources/"
@@ -65,14 +76,17 @@ cat > "$dest/Contents/Info.plist" <<'PLIST'
 <key>LSItemContentTypes</key><array><string>public.image</string></array>
 </dict></array>
 <key>CFBundleIconFile</key><string>MonoIcon</string>
-<key>CFBundleShortVersionString</key><string>1.7.0</string>
-<key>CFBundleVersion</key><string>15</string>
+<key>CFBundleShortVersionString</key><string>1.7.1</string>
+<key>CFBundleVersion</key><string>16</string>
 <key>NSDownloadsFolderUsageDescription</key><string>自动识别下载的草料活码，并归入对应的群。</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSHumanReadableCopyright</key><string>Independent Mac client. Includes xxnuo/serverless-qrcode-hub (Apache-2.0).</string>
 </dict></plist>
 PLIST
+if [[ -f "$tmp/icons.plist" ]]; then
+  /usr/libexec/PlistBuddy -c 'Delete :CFBundleIconFile' -c "Merge '$tmp/icons.plist'" "$dest/Contents/Info.plist"
+fi
 plutil -lint "$dest/Contents/Info.plist"
 /usr/bin/codesign --force --sign - "$dest"
 /usr/bin/codesign --verify --strict "$dest"

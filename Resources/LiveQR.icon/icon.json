@@ -1,0 +1,26 @@
+{
+  "fill-specializations": [
+    { "value": { "solid": "srgb:1,1,1,1" } },
+    { "appearance": "dark", "value": { "solid": "srgb:0,0,0,1" } }
+  ],
+  "groups": [
+    {
+      "name": "LiveQR",
+      "layers": [
+        {
+          "name": "Mark",
+          "image-name": "Mark.svg",
+          "glass": false,
+          "fill-specializations": [
+            { "value": { "solid": "srgb:0,0,0,1" } },
+            { "appearance": "dark", "value": { "solid": "srgb:1,1,1,1" } }
+          ]
+        }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0 },
+      "specular": false,
+      "translucency": { "enabled": false, "value": 0 }
+    }
+  ],
+  "supported-platforms": { "squares": ["macOS"] }
+}

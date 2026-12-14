@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <g transform="translate(512 512) scale(1.24) translate(-512 -512)">
+    <path fill-rule="evenodd" d="M248 265h244v244H248z M293 310v155h154V310z M324 343h90v92h-90z
+                              M531 265h244v244H531z M576 310v155h155V310z M608 343h90v92h-90z
+                              M248 547h244v244H248z M293 592v154h154V592z M324 623h90v92h-90z"/>
+    <path d="M568 565h163a44 44 0 0 1 44 44v87a44 44 0 0 1-44 44H620l-70 52 15-52a44 44 0 0 1-41-44v-87a44 44 0 0 1 44-44Z"/>
+  </g>
+</svg>

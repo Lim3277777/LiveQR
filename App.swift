@@ -2,9 +2,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private struct BrandMark: View {
-    private static let image = Bundle.main.url(forResource:"Brand",withExtension:"png").flatMap { NSImage(contentsOf:$0) }
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
-        if let image = Self.image { Image(nsImage:image).resizable().scaledToFit().accessibilityHidden(true) }
+        if let image = BrandIcon.image(dark: scheme == .dark) {
+            Image(nsImage: image).resizable().scaledToFit().accessibilityHidden(true)
+        }
     }
 }
 
@@ -45,6 +47,7 @@ private enum Panel: Identifiable {
 }
 
 @main struct LiveQRApp: App {
+    @NSApplicationDelegateAdaptor(DockIconDelegate.self) private var dockIcon
     @StateObject private var library = Library()
     @AppStorage(LiveLanguage.key) private var language = LiveLanguage.chinese
     @AppStorage(LiveAppearance.key) private var appearance = LiveAppearance.system
