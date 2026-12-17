@@ -1,0 +1,15 @@
+<Project>
+  <Target Name="IncludeNotices" AfterTargets="Publish" Condition="'$(RuntimeIdentifier)'=='win-x64'">
+    <PropertyGroup>
+      <Legal>$(PublishDir)/Notices/</Legal>
+    </PropertyGroup>
+    <ItemGroup>
+      <Terms Include="../LICENSE;../NOTICE;ThirdParty.txt" />
+      <Terms Include="$(NuGetPackageRoot)/microsoft.netcore.app.runtime.win-x64/*/THIRD-PARTY-NOTICES.TXT" />
+    </ItemGroup>
+    <Copy SourceFiles="@(Terms)" DestinationFolder="$(Legal)" />
+    <Copy SourceFiles="$(NuGetPackageRoot)/avalonia.angle.windows.natives/2.1.25547.20250602/LICENSE" DestinationFiles="$(Legal)ANGLE.txt" />
+    <Copy SourceFiles="$(NuGetPackageRoot)/skiasharp.nativeassets.win32/2.88.9/THIRD-PARTY-NOTICES.txt" DestinationFiles="$(Legal)Skia.txt" />
+    <Copy SourceFiles="$(NuGetPackageRoot)/harfbuzzsharp.nativeassets.win32/8.3.1.1/THIRD-PARTY-NOTICES.txt" DestinationFiles="$(Legal)HarfBuzz.txt" />
+  </Target>
+</Project>

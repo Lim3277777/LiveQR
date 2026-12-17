@@ -76,8 +76,8 @@ cat > "$dest/Contents/Info.plist" <<'PLIST'
 <key>LSItemContentTypes</key><array><string>public.image</string></array>
 </dict></array>
 <key>CFBundleIconFile</key><string>MonoIcon</string>
-<key>CFBundleShortVersionString</key><string>1.8.0</string>
-<key>CFBundleVersion</key><string>18</string>
+<key>CFBundleShortVersionString</key><string>1.9.0</string>
+<key>CFBundleVersion</key><string>19</string>
 <key>NSDownloadsFolderUsageDescription</key><string>识别下载的草料固定二维码，关联到对应的草稿。</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>

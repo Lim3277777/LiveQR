@@ -24,3 +24,33 @@ jobs:
           xcrun swiftc -target arm64-apple-macos14.0 -typecheck -parse-as-library *.swift
       - name: 验证二维码识别和本地草稿
         run: bash Tests/native.sh
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: Windows
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Test the desktop client against an isolated Worker
+        run: |
+          dotnet run --project Tests/Checks.csproj -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project Tests/Checks.csproj --no-build -c Release -- --ui
+      - name: Publish and launch the standalone Windows executable
+        run: |
+          dotnet publish LiveQR.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $app = Start-Process -FilePath "$PWD/artifacts/LiveQR.exe" -PassThru
+          try {
+            for ($i=0; $i -lt 40; $i++) {
+              Start-Sleep -Milliseconds 500
+              $app.Refresh()
+              if ($app.HasExited) { throw "LiveQR exited during startup" }
+              if ($app.MainWindowHandle -ne 0) { break }
+            }
+            if ($app.MainWindowHandle -eq 0) { throw "Window not opened" }
+            Write-Host "LiveQR window opened"
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+          }

@@ -3,7 +3,7 @@ LiveQR / 活码台
 The web component includes work from xxnuo/serverless-qrcode-hub,
 distributed under Apache License 2.0.
 Upstream reference: https://github.com/xxnuo/serverless-qrcode-hub/tree/e6d07039e7fed472511c8125a1a4c0b829b75ba0
-This distribution integrates the web component with a native macOS client,
+This distribution integrates the web component with macOS and Windows clients,
 ships custom web icons, and generates Cloudflare deployment configuration.
 The Worker includes changes to schema migration, date validation, and updates that preserve existing QR images.
 
@@ -14,6 +14,11 @@ Bundled web libraries:
   QR Code Generator — Kazuhiko Arase, MIT (licenses/qrcode-generator.txt)
   ZXing JS — Apache-2.0 (licenses/zxing.txt)
 
-The build bundles Node.js with its license and installs Wrangler and its
+The macOS build bundles Node.js with its license and installs Wrangler and its
 runtime dependencies from Publisher/package-lock.json. Their distributed
 license files are retained alongside the installed dependencies.
+
+The Windows client uses Avalonia (MIT), ZXing.Net (Apache-2.0), SkiaSharp
+and HarfBuzzSharp (MIT), and the .NET runtime. See the Windows distribution
+for third-party notices. The Windows client connects to an existing LiveQR
+service and does not bundle the Cloudflare deployment tools.
