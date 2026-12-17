@@ -49,8 +49,10 @@ enum QR {
     }
     static func link(_ value: String) throws -> String {
         let v = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let u = URLComponents(string: v), ["http","https"].contains(u.scheme?.lowercased() ?? ""),
-              !(u.host ?? "").isEmpty, u.user == nil, u.password == nil else { throw Problem("请使用包含网页链接的微信群二维码。") }
+        guard !v.contains(where: { $0.isWhitespace || $0.isNewline }), !v.contains("\\"),
+              let u = URLComponents(string: v), u.url != nil, (u.port.map { (1...65535).contains($0) } ?? true), ["http","https"].contains(u.scheme?.lowercased() ?? ""),
+              !(u.host ?? "").isEmpty, u.user == nil, u.password == nil else { throw Problem("请使用包含 HTTP 或 HTTPS 网页链接的二维码。") }
+        guard v.utf8.count <= 2331 else { throw Problem("这段内容太长，无法生成二维码。") }
         return v
     }
     static func values(in data:Data) throws -> Set<String> {
@@ -62,7 +64,7 @@ enum QR {
     static func read(_ data: Data) throws -> String {
         let values=try values(in:data)
         guard values.count == 1, let v = values.first else {
-            throw Problem(values.isEmpty ? "没有识别到二维码，请选择清晰、完整的微信群码截图。" : "图片里有多个二维码，请裁剪到只剩要使用的群码。")
+            throw Problem(values.isEmpty ? "未识别到二维码。请选择清晰、完整的二维码截图。" : "图片中有多个二维码，请裁剪到只剩一个。")
         }
         return try link(v)
     }
@@ -72,6 +74,7 @@ struct GroupCode: Codable, Identifiable, Equatable {
     let path: String
     var name: String
     var target: String
+    // Legacy wire key for pages that display a QR code. Keep existing exports readable.
     var isWechat = true
     var enabled = true
     var expiry = ""
@@ -98,7 +101,7 @@ final class Hub {
               let h = u.host, !h.isEmpty, u.user == nil, u.password == nil, u.query == nil, u.fragment == nil,
               ["", "/", "/admin", "/admin/"].contains(u.path),
               u.scheme == "https" || (u.scheme == "http" && ["localhost","127.0.0.1"].contains(h)) else {
-            throw Problem("请输入你自己的活码服务 HTTPS 地址。")
+            throw Problem("请输入你的 LiveQR 服务的 HTTPS 地址。")
         }
         u.path = ""
         guard let origin = u.url else { throw Problem("服务地址无效。") }
@@ -117,7 +120,11 @@ final class Hub {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let obj = try? JSONSerialization.jsonObject(with: data) as? [String:Any]
-            throw Problem((obj?["error"] as? String) ?? (status == 401 ? "请重新连接服务。" : LiveLanguage.current.format("服务返回 HTTP %ld。",status)))
+            if status == 401 && route != "api/login" { throw Problem("请重新连接服务。") }
+            if let message = obj?["error"] as? String, LiveLanguage.english(message) != message {
+                throw Problem(message)
+            }
+            throw Problem(LiveLanguage.current.format("服务返回 HTTP %ld。",status))
         }
         return data
     }
@@ -133,6 +140,11 @@ final class Hub {
         return try JSONDecoder().decode(Export.self, from: data).items.filter(\.isWechat)
     }
     func save(_ group: GroupCode, update: Bool, previous: GroupCode? = nil) async throws -> GroupCode {
+        let target = try QR.link(group.target)
+        if let source = URL(string:target), source.host?.lowercased() == root.host?.lowercased(),
+           source.path.trimmingCharacters(in: CharacterSet(charactersIn:"/")) == group.path {
+            throw Problem("请选择要显示在页面上的二维码截图，不能使用固定二维码本身。")
+        }
         let version = update ? try await expectedVersion(previous) : nil
         if supportsRename, update, let previous, group.target == previous.target, group.path == previous.path {
             var fields = ["originalPath":group.path, "name":group.name]
@@ -152,16 +164,16 @@ final class Hub {
         return try JSONDecoder().decode(GroupCode.self, from:data)
     }
     private func expectedVersion(_ group: GroupCode?) async throws -> String? {
-        guard let group else { throw Problem("请重新选择要修改的活码。") }
+        guard let group else { throw Problem("请重新选择要编辑的二维码。") }
         if !supportsConditionalWrites {
             // Older servers do not support atomic conditions. Re-read before replacing or deleting.
             guard try await groups().first(where: { $0.path == group.path }) == group else {
-                throw Problem("服务端的活码已变化，请重新连接后核对。")
+                throw Problem("服务器上的二维码已变化，请重新连接后核对。")
             }
             return nil
         }
         guard let version = group.updatedAt, !version.isEmpty else {
-            throw Problem("请重新连接服务，获取最新的活码记录。")
+            throw Problem("请重新连接服务，获取最新的二维码记录。")
         }
         return version
     }
@@ -183,7 +195,7 @@ final class Hub {
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw Problem("固定网址暂时无法打开。")
         }
-        // Both the original and current Worker embed the displayed group image in this element.
+        // Both the original and current Worker embed the displayed QR image in this element.
         let pattern = #"<img\s+class=["']qr["']\s+src=["']data:image/[^;,]+;base64,([A-Za-z0-9+/=]+)["']"#
         guard let size = try file.resourceValues(forKeys:[.fileSizeKey]).fileSize, size <= 12_000_000,
               let html = try? String(contentsOf:file, encoding:.utf8),
@@ -191,9 +203,9 @@ final class Hub {
                 .firstMatch(in:html, range:NSRange(html.startIndex..., in:html)),
               let range = Range(match.range(at:1), in:html),
               let image = Data(base64Encoded:String(html[range])) else {
-            throw Problem("页面上没有可识别的群码。")
+            throw Problem("无法识别页面上的二维码。")
         }
-        guard try QR.read(image) == target else { throw Problem("固定码显示的群邀请与本次保存的不一致。") }
+        guard try QR.read(image) == target else { throw Problem("页面上的二维码与本次保存的链接不一致。") }
     }
 
 }
@@ -204,8 +216,8 @@ final class Hub {
     @Published var hub: Hub?
     @Published var problem: String?
     let file: URL
-    init() {
-        file = FileManager.default.urls(for:.applicationSupportDirectory, in:.userDomainMask)[0].appendingPathComponent("org.liveqr.mac/groups.json")
+    init(storage: URL? = nil) {
+        file = storage ?? FileManager.default.urls(for:.applicationSupportDirectory, in:.userDomainMask)[0].appendingPathComponent("org.liveqr.mac/groups.json")
         if FileManager.default.fileExists(atPath:file.path) {
             do { drafts = try JSONDecoder().decode([GroupCode].self, from: Data(contentsOf:file)) }
             catch { problem = "无法读取本机草稿。为保护原文件，已暂停写入。"; writable = false }

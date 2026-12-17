@@ -100,12 +100,12 @@ try {
         const accounts=await api('/accounts?per_page=50');
         if(!accounts.length)throw Error('账号下没有可用的 Cloudflare 工作区。');
         let account=accounts.find(a=>a.id===saved?.id);
-        if(saved&&!account)throw Error('请登录上次开通活码的 Cloudflare 账号。');
+        if(saved&&!account)throw Error('请登录上次部署服务时使用的 Cloudflare 账号。');
         if(!account&&accounts.length===1)account=accounts[0];
         if(!account){
             const opts=accounts.map(a=>a.name+' ('+a.id.slice(-6)+')');
             const script='on run argv\nset chosen to choose from list (items 2 thru -1 of argv) with prompt (item 1 of argv)\nif chosen is false then return ""\nreturn item 1 of chosen\nend run';
-            const {stdout}=await runFile('/usr/bin/osascript',['-e',script,accountPrompt||'选择存放群活码的 Cloudflare 账号',...opts]);
+            const {stdout}=await runFile('/usr/bin/osascript',['-e',script,accountPrompt||'选择用于发布二维码的 Cloudflare 账号',...opts]);
             account=accounts[opts.indexOf(stdout.trim())];
             if(!account)throw Error('已取消选择账号。');
         }
@@ -121,7 +121,7 @@ try {
         if(!sub?.subdomain)throw Error('请在 Cloudflare 控制台完成 Workers 首次开通，再重试。');
         const url='https://'+name+'.'+sub.subdomain+'.workers.dev';
         if(updateURL && url!==updateURL)throw Error('当前账号与原固定网址不匹配。');
-        step('正在准备群码存储…');
+        step('正在准备二维码存储空间…');
         const existing=await api(root+'/d1/database?name='+name);
         let db=existing.find(d=>d.name===name);
         if(updateURL && !db)throw Error('原数据库不存在，已停止更新。');

@@ -1,4 +1,4 @@
 "CFBundleName" = "LiveQR";
 "CFBundleDisplayName" = "LiveQR";
 "NSDownloadsFolderUsageDescription" = "Asocia los códigos QR descargados con sus registros.";
-"群二维码图片" = "Imagen de código QR";
+"二维码图片" = "Imagen de código QR";

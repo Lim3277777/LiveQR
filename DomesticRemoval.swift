@@ -38,7 +38,7 @@ import WebKit
         func identify() async throws -> String {
             let content=try await request("getContentV2",["qrcode":poster,"format":"json"])
             guard let meta=content["meta"] as? [String:Any],meta["url"] as? String == poster,
-                  let id=meta["id"] as? NSNumber else { throw Problem("固定码不匹配。") }
+                  let id=meta["id"] as? NSNumber else { throw Problem("固定二维码不匹配。") }
             return id.stringValue
         }
         let id:String
@@ -71,7 +71,7 @@ import WebKit
         let alert = NSAlert()
         let tr = LiveLanguage.current
         alert.messageText = tr.format("在草料后台删除「%@」", name)
-        alert.informativeText = tr("选中对应的活码并在草料确认删除，然后核对原网址。\n") + poster
+        alert.informativeText = tr("选中对应的固定二维码并在草料确认删除，然后核对原网址。\n") + poster
         alert.accessoryView = web
         alert.addButton(withTitle:tr("已在后台删除，核对"))
         alert.addButton(withTitle:tr("取消"))
@@ -114,12 +114,12 @@ import WebKit
                       let detail = try? JSONSerialization.jsonObject(with:Data(body[prefix.upperBound...].utf8)) as? [String:Any],
                       detail["url"] as? String == poster, detail["error"] as? String == "码不存在或无法解析" else {continue}
                 guard try await PosterCapture.publication(poster) == nil else {
-                    throw Problem("原固定码仍能打开，记录已保留。")
+                    throw Problem("原固定二维码仍能打开，记录已保留。")
                 }
                 return
             }
         }
-        throw Problem("草料暂未确认这个固定码已失效，记录已保留。")
+        throw Problem("草料暂未确认此固定二维码已失效，记录已保留。")
     }
 
     private static func prompt() throws -> String {

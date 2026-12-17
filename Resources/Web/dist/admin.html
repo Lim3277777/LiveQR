@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- LiveQR modification: preserve the stored group image during metadata edits. -->
+<!-- LiveQR modification: preserve the stored QR image during metadata edits. -->
 <html lang="zh-CN" data-theme="light">
 <head>
   <script>
@@ -109,13 +109,13 @@
       </div>
       <div class="mt-4 space-y-4">
         <label class="form-control">
-          <span class="label-text mb-2">短链地址</span>
+          <span class="label-text mb-2">分享链接</span>
           <input id="qr-url" type="text" class="input input-bordered w-full" readonly>
         </label>
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <label class="label cursor-pointer justify-start gap-2 p-0">
             <input id="qr-show-logo" type="checkbox" class="checkbox checkbox-primary" checked>
-            <span class="label-text">显示微信图标</span>
+            <span class="label-text">显示应用图标</span>
           </label>
           <select id="qr-dots-style" class="select select-bordered w-full sm:w-48">
             <option value="dots">圆点</option>
@@ -144,7 +144,7 @@
       <form method="dialog">
         <button class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2">✕</button>
       </form>
-      <h3 class="text-lg font-bold">编辑短链</h3>
+      <h3 class="text-lg font-bold">编辑二维码或短链接</h3>
       <div class="mt-4 grid gap-4 lg:grid-cols-2">
         <label class="form-control lg:col-span-1">
           <span class="label-text mb-2">条目名称</span>
@@ -165,11 +165,11 @@
         <div class="flex flex-col gap-3 lg:col-span-1 lg:justify-end">
           <label class="label cursor-pointer justify-start gap-2 p-0">
             <input id="edit-enabled" type="checkbox" class="toggle toggle-primary">
-            <span class="label-text">启用该短链</span>
+            <span class="label-text">启用分享链接</span>
           </label>
           <label class="label cursor-pointer justify-start gap-2 p-0">
             <input id="edit-wechat" type="checkbox" class="toggle toggle-primary">
-            <span class="label-text">微信二维码</span>
+            <span class="label-text">固定二维码</span>
           </label>
         </div>
         <div class="rounded-2xl border border-base-300 bg-base-200 p-4 lg:col-span-2">
@@ -212,10 +212,10 @@
       <div class="mt-4 rounded-2xl border border-base-300 bg-base-200 p-4">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div class="font-semibold">替换二维码图片</div>
+            <div class="font-semibold">更换页面上的二维码</div>
             <div class="text-sm opacity-70">上传新图片后会自动识别并更新目标 URL</div>
           </div>
-          <button id="edit-upload-btn" type="button" class="btn btn-outline btn-primary btn-sm">上传图片</button>
+          <button id="edit-upload-btn" type="button" class="btn btn-outline btn-primary btn-sm">选择二维码截图</button>
         </div>
         <div id="edit-qr-result" class="mt-4 hidden rounded-xl bg-base-100 p-4">
           <div class="text-sm font-medium opacity-70">识别结果</div>
@@ -259,8 +259,8 @@
     <div class="navbar sticky top-0 z-30 border-b border-base-300 bg-base-100/90 px-3 backdrop-blur sm:px-4">
       <div class="mx-auto flex w-full max-w-7xl flex-col items-start gap-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:py-2">
         <div>
-          <div class="text-xl font-bold text-primary">二维码短链管理后台</div>
-          <div class="text-sm text-base-content/60">更顺手地管理短链、微信群二维码和访问数据</div>
+          <div class="text-xl font-bold text-primary">活码台</div>
+          <div class="text-sm text-base-content/60">管理固定二维码、短链接和访问数据</div>
         </div>
         <div class="flex w-full items-center justify-end gap-2 sm:w-auto">
           <button id="theme-toggle-btn" class="btn btn-ghost btn-circle" type="button" aria-label="切换主题">
@@ -301,7 +301,7 @@
         </div>
         <div class="card bg-base-100 shadow-sm">
           <div class="card-body gap-1 p-5">
-            <div class="text-sm text-base-content/60">微信群二维码</div>
+            <div class="text-sm text-base-content/60">固定二维码</div>
             <div id="metric-wechat" class="text-3xl font-semibold text-primary">--</div>
           </div>
         </div>
@@ -319,12 +319,12 @@
             <div class="flex items-start justify-between gap-3">
               <div>
                 <h2 class="card-title text-xl">二维码识别</h2>
-                <p class="text-sm text-base-content/60">上传微信群二维码图片，自动识别并填入目标 URL</p>
+                <p class="text-sm text-base-content/60">选择二维码截图，自动填入网页链接</p>
               </div>
               <button id="reset-qr-btn" type="button" class="btn btn-ghost btn-sm">清空</button>
             </div>
             <button id="upload-trigger-btn" type="button" class="dropzone mt-4 flex min-h-48 w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-primary/40 bg-base-200 px-6 text-center hover:border-primary hover:bg-base-200/80">
-              <div class="text-lg font-medium">点击上传或拖拽二维码图片到这里</div>
+              <div class="text-lg font-medium">选择二维码截图或将图片拖到这里</div>
               <div class="mt-2 text-sm text-base-content/60">支持常见图片格式，识别成功后会自动填充到右侧表单</div>
             </button>
             <div id="qr-result" class="mt-4 hidden rounded-2xl border border-base-300 bg-base-200 p-4">
@@ -343,13 +343,13 @@
         <div class="card bg-base-100 shadow-sm">
           <div class="card-body p-5">
             <div>
-              <h2 class="card-title text-xl">新建短链</h2>
-              <p class="text-sm text-base-content/60">支持普通短链和微信群二维码活码</p>
+              <h2 class="card-title text-xl">新建二维码或短链接</h2>
+              <p class="text-sm text-base-content/60">固定二维码打开展示页，普通短链接直接跳转</p>
             </div>
             <div class="mt-4 grid gap-4 lg:grid-cols-2">
               <label class="form-control lg:col-span-1">
                 <span class="label-text mb-2">条目名称</span>
-                <input id="create-name" type="text" class="input input-bordered w-full" placeholder="例如：音乐群 1">
+                <input id="create-name" type="text" class="input input-bordered w-full" placeholder="例如：活动报名">
               </label>
               <label class="form-control lg:col-span-1">
                 <span class="label-text mb-2">短链名</span>
@@ -366,11 +366,11 @@
               <div class="flex flex-col gap-3 lg:col-span-1 lg:justify-end">
                 <label class="label cursor-pointer justify-start gap-2 p-0">
                   <input id="create-enabled" type="checkbox" class="toggle toggle-primary" checked>
-                  <span class="label-text">启用该短链</span>
+                  <span class="label-text">启用分享链接</span>
                 </label>
                 <label class="label cursor-pointer justify-start gap-2 p-0">
                   <input id="create-wechat" type="checkbox" class="toggle toggle-primary" checked>
-                  <span class="label-text">微信二维码</span>
+                  <span class="label-text">固定二维码</span>
                 </label>
               </div>
               <div class="rounded-2xl border border-base-300 bg-base-200 p-4 lg:col-span-2">
@@ -410,7 +410,7 @@
                 </div>
               </div>
             </div>
-            <button id="create-submit-btn" type="button" class="btn btn-primary mt-6 w-full sm:w-auto">添加短链</button>
+            <button id="create-submit-btn" type="button" class="btn btn-primary mt-6 w-full sm:w-auto">创建</button>
           </div>
         </div>
       </section>
@@ -419,7 +419,7 @@
         <div class="card-body gap-5 p-5">
           <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <h2 class="card-title text-xl">短链列表</h2>
+              <h2 class="card-title text-xl">二维码和短链接</h2>
               <p class="text-sm text-base-content/60">搜索、筛选、排序、批量删除与导入导出</p>
             </div>
             <div class="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
@@ -455,7 +455,7 @@
               <select id="type-select" class="select select-bordered w-full">
                 <option value="all">全部</option>
                 <option value="normal">普通短链</option>
-                <option value="wechat">微信群二维码</option>
+                <option value="wechat">固定二维码</option>
               </select>
             </label>
             <label class="form-control">
@@ -518,7 +518,7 @@
 
           <div id="empty-state" class="hidden rounded-2xl border border-dashed border-base-300 px-6 py-12 text-center">
             <div class="text-lg font-medium">当前没有匹配的数据</div>
-            <div class="mt-2 text-sm text-base-content/60">试试调整搜索词、筛选条件或先新建一条短链</div>
+            <div class="mt-2 text-sm text-base-content/60">试试调整搜索词、筛选条件或先创建二维码或短链接</div>
           </div>
 
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -559,8 +559,8 @@
     };
 
     const elements = {};
-    const DEFAULT_ANNOUNCEMENT_HTML = '<p>请长按识别下方二维码</p>';
-    const DEFAULT_HINT_HTML = '<p>二维码失效请联系作者更新</p>';
+    const DEFAULT_ANNOUNCEMENT_HTML = '';
+    const DEFAULT_HINT_HTML = '';
     const RICH_EDITOR_IDS = ['create-announcement-editor', 'create-hint-editor', 'edit-announcement-editor', 'edit-hint-editor'];
 
     function cacheElements() {
@@ -991,7 +991,7 @@
       const desktopRows = state.items.map((item) => {
         const status = getStatusMeta(item);
         const selected = state.selected.has(item.path) ? 'checked' : '';
-        const typeBadge = item.isWechat ? '<span class="badge badge-primary badge-outline">微信二维码</span>' : '<span class="badge badge-ghost">普通短链</span>';
+        const typeBadge = item.isWechat ? '<span class="badge badge-primary badge-outline">固定二维码</span>' : '<span class="badge badge-ghost">普通短链</span>';
         return `
           <tr>
             <td>
@@ -1025,7 +1025,7 @@
             <td>
               <div class="flex flex-wrap gap-2">
                 <button type="button" class="btn btn-primary btn-xs" data-action="qr" data-path="${escapeHtml(item.path)}">二维码</button>
-                <button type="button" class="btn btn-outline btn-xs" data-action="copy" data-path="${escapeHtml(item.path)}">复制短链</button>
+                <button type="button" class="btn btn-outline btn-xs" data-action="copy" data-path="${escapeHtml(item.path)}">复制分享链接</button>
                 <button type="button" class="btn btn-outline btn-xs" data-action="edit" data-path="${escapeHtml(item.path)}">编辑</button>
                 <button type="button" class="btn btn-error btn-outline btn-xs" data-action="delete" data-path="${escapeHtml(item.path)}">删除</button>
               </div>
@@ -1049,7 +1049,7 @@
               </div>
               <div class="flex flex-wrap gap-2">
                 <span class="${status.className}">${status.label}</span>
-                ${item.isWechat ? '<span class="badge badge-primary badge-outline">微信二维码</span>' : '<span class="badge badge-ghost">普通短链</span>'}
+                ${item.isWechat ? '<span class="badge badge-primary badge-outline">固定二维码</span>' : '<span class="badge badge-ghost">普通短链</span>'}
               </div>
               <div>
                 <div class="text-xs text-base-content/60">目标 URL</div>
@@ -1075,7 +1075,7 @@
               </div>
               <div class="flex flex-wrap gap-2">
                 <button type="button" class="btn btn-primary btn-sm" data-action="qr" data-path="${escapeHtml(item.path)}">二维码</button>
-                <button type="button" class="btn btn-outline btn-sm" data-action="copy" data-path="${escapeHtml(item.path)}">复制短链</button>
+                <button type="button" class="btn btn-outline btn-sm" data-action="copy" data-path="${escapeHtml(item.path)}">复制分享链接</button>
                 <button type="button" class="btn btn-outline btn-sm" data-action="edit" data-path="${escapeHtml(item.path)}">编辑</button>
                 <button type="button" class="btn btn-error btn-outline btn-sm" data-action="delete" data-path="${escapeHtml(item.path)}">删除</button>
               </div>
@@ -1148,22 +1148,29 @@
       elements['create-qr-code-data'].value = '';
       elements['decoded-text'].textContent = '';
       elements['qr-result'].classList.add('hidden');
-      elements['create-target'].readOnly = false;
+      elements['create-target'].value = '';
       elements['create-wechat'].checked = true;
+      updateCreateTargetLock();
       elements['create-wechat'].disabled = false;
       elements['qr-file'].value = '';
     }
 
     function updateCreateTargetLock() {
       const isWechat = elements['create-wechat'].checked;
-      const target = elements['create-target'].value.trim();
-      elements['create-target'].readOnly = isWechat && target.startsWith('https://weixin.qq.com/');
+      if (isWechat && elements['create-qr-code-data'].value) {
+        elements['create-target'].value = elements['decoded-text'].textContent;
+      }
+      elements['create-target'].readOnly = isWechat;
+      elements['create-target'].placeholder = isWechat ? '选择二维码截图后自动填入' : 'https://example.com';
     }
 
     function updateEditTargetLock() {
       const isWechat = elements['edit-wechat'].checked;
-      const target = elements['edit-target'].value.trim();
-      elements['edit-target'].readOnly = isWechat && target.startsWith('https://weixin.qq.com/');
+      if (isWechat && elements['edit-qr-code-data'].value) {
+        elements['edit-target'].value = elements['edit-decoded-text'].textContent;
+      }
+      elements['edit-target'].readOnly = isWechat;
+      elements['edit-target'].placeholder = isWechat ? '选择二维码截图后自动填入' : 'https://example.com';
     }
 
     async function fileToDataUrl(file) {
@@ -1257,6 +1264,13 @@
       throw new Error('无法识别二维码，请确保图片清晰且包含有效二维码');
     }
 
+    function validWebLink(text) {
+      try {
+        const url = new URL(text);
+        return /^https?:\/\/[^/]/i.test(text) && !/[\s\\]/.test(text) && !url.username && !url.password && url.port !== '0';
+      } catch { return false; }
+    }
+
     async function importImage(form, file) {
       if (!file || state.saving) return;
       const request = Symbol();
@@ -1266,6 +1280,7 @@
       try {
         const result = await decodeQrFile(file);
         if (state.pendingImage[form] !== request) return;
+        if (!validWebLink(result.text)) throw new Error('请选择包含 HTTP 或 HTTPS 网页链接的二维码截图');
         if (form === 'edit') applyEditDecodeResult(result);
         else applyCreateDecodeResult(result);
       } catch (error) {
@@ -1284,9 +1299,7 @@
       elements['decoded-text'].textContent = result.text;
       elements['qr-result'].classList.remove('hidden');
       elements['create-wechat'].disabled = false;
-      if (result.text.startsWith('https://weixin.qq.com/')) {
-        elements['create-wechat'].checked = true;
-      }
+      elements['create-wechat'].checked = true;
       updateCreateTargetLock();
       showAlert('二维码识别成功', 'success');
     }
@@ -1296,9 +1309,7 @@
       elements['edit-qr-code-data'].value = result.dataUrl;
       elements['edit-decoded-text'].textContent = result.text;
       elements['edit-qr-result'].classList.remove('hidden');
-      if (result.text.startsWith('https://weixin.qq.com/')) {
-        elements['edit-wechat'].checked = true;
-      }
+      elements['edit-wechat'].checked = true;
       updateEditTargetLock();
       showAlert('二维码识别成功', 'success');
     }
@@ -1313,11 +1324,11 @@
       if (!/^[A-Za-z0-9_-]+$/.test(data.path)) {
         throw new Error('短链名只能包含字母、数字、下划线和横线');
       }
-      if (!data.target) {
-        throw new Error('请输入目标 URL');
-      }
-      if (data.isWechat && !data.qrCodeData) {
-        throw new Error('请先上传微信群二维码');
+      if (data.isWechat && !data.qrCodeData) throw new Error('请先选择二维码截图');
+      if (!validWebLink(data.target)) throw new Error('请输入有效的 HTTP 或 HTTPS 网页链接');
+      if (data.isWechat && new URL(data.target).origin === location.origin &&
+          new URL(data.target).pathname === '/' + data.path) {
+        throw new Error('请选择要显示在页面上的二维码截图，不能使用固定二维码本身。');
       }
     }
 
@@ -1384,7 +1395,7 @@
       state.deleteVersions = Object.fromEntries(paths.map(path => [path, findItem(path)?.updatedAt]));
       const preview = paths.slice(0, 4).map((path) => `/${path}`).join('、');
       const suffix = paths.length > 4 ? ` 等 ${paths.length} 项` : '';
-      elements['delete-message'].textContent = `确认删除 ${preview}${suffix} 吗？删除后不可恢复。`;
+      elements['delete-message'].textContent = `确认删除 ${preview}${suffix} 吗？删除后，已分享的二维码和链接将失效。`;
       elements['delete-modal'].showModal();
     }
 
@@ -1394,6 +1405,8 @@
       elements['edit-qr-file'].value = '';
       elements['edit-name'].value = item.name || '';
       elements['edit-path'].value = item.path;
+      elements['edit-path'].readOnly = item.isWechat;
+      elements['edit-path'].title = item.isWechat ? '保留原链接，已分享的固定二维码才能继续使用' : '';
       elements['edit-path'].dataset.originalPath = item.path;
       elements['edit-target'].value = item.target;
       elements['edit-expiry'].value = item.expiry || '';
@@ -1468,7 +1481,7 @@
       } finally {
         state.saving = false;
         elements['create-submit-btn'].disabled = false;
-        elements['create-submit-btn'].textContent = '添加短链';
+        elements['create-submit-btn'].textContent = '创建';
       }
     }
 
@@ -1521,7 +1534,7 @@
     async function copyShortUrl(path) {
       try {
         await navigator.clipboard.writeText(getShortUrl(path));
-        showAlert('短链已复制', 'success');
+        showAlert('分享链接已复制', 'success');
       } catch {
         showAlert('复制失败，请手动复制');
       }
@@ -1610,6 +1623,7 @@
       elements['reset-qr-btn'].addEventListener('click', resetCreateQrResult);
       elements['copy-decoded-btn'].addEventListener('click', copyDecodedText);
       bindRichEditors();
+      updateCreateTargetLock();
       elements['create-wechat'].addEventListener('change', updateCreateTargetLock);
       elements['create-submit-btn'].addEventListener('click', submitCreate);
 

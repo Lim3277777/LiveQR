@@ -17,35 +17,35 @@ struct DomesticRecord: Codable {
         self.file=file ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("org.liveqr.mac/domestic.json")
         if FileManager.default.fileExists(atPath:self.file.path){
             do{items=try JSONDecoder().decode([DomesticRecord].self,from:Data(contentsOf:self.file))}
-            catch{writable=false;issue="国内群码记录无法读取，请检查 domestic.json。"}
+            catch{writable=false;issue="草料二维码记录无法读取，请检查 domestic.json。"}
         }
     }
     func record(_ path:String)->DomesticRecord? { items.first{$0.group.path == path} }
     func checkOwnership(_ poster: String, for path: String) throws {
         let key = try CaoLiao.posterIdentity(poster)
         if let existing = record(path)?.poster, try CaoLiao.posterIdentity(existing) != key {
-            throw Problem("这个群已绑定其他固定码，请重新核对。")
+            throw Problem("此记录已关联其他固定二维码，请重新核对。")
         }
         guard !items.contains(where: {
             $0.group.path != path && $0.poster.flatMap { try? CaoLiao.posterIdentity($0) } == key
         }) else {
-            throw Problem("这个固定码已关联其他群，请先核对。")
+            throw Problem("此固定二维码已关联其他记录，请先核对。")
         }
     }
     func remove(_ path:String)throws {
-        guard writable else {throw Problem("国内群码记录无法读取。")}
+        guard writable else {throw Problem("草料二维码记录无法读取。")}
         let remaining=items.filter{$0.group.path != path}
         guard items.count != remaining.count else {return}
         try JSONEncoder().encode(remaining).write(to:file,options:.atomic)
         items=remaining
     }
     func save(_ group:GroupCode, poster:String?=nil)throws {
-        guard writable else{throw Problem("国内群码记录无法读取，已暂停写入。")}
+        guard writable else{throw Problem("草料二维码记录无法读取，已暂停写入。")}
         var updated=items
         let old=record(group.path)
         if let poster { try checkOwnership(poster, for:group.path) }
         if let old, old.poster != nil, old.group.target != group.target, poster == nil {
-            throw Problem("这个群已发布，请通过「更换群码」更新。")
+            throw Problem("此二维码已发布，请通过「编辑页面二维码」更新。")
         }
         let value=DomesticRecord(group:group, poster:old?.poster ?? poster,createdAt:old == nil ? Date() : old?.createdAt)
         if let i=updated.firstIndex(where:{$0.group.path==group.path}){updated[i]=value}
@@ -89,7 +89,7 @@ enum CaoLiao {
         let clean=try QR.link(raw)
         guard let url=URL(string:clean),let host=url.host?.lowercased(),
               clean != group.target, isPublicHost(host), !url.path.trimmingCharacters(in:CharacterSet(charactersIn:"/")).isEmpty
-        else{throw Problem("请选择草料生成的海报码，或粘贴它的公开扫码链接。")}
+        else{throw Problem("请选择草料生成的固定二维码，或粘贴它的公开扫码链接。")}
         return clean
     }
 }
@@ -120,8 +120,8 @@ private struct CaoLiaoWebView:NSViewRepresentable {
             if frame.isMainFrame, source=="cli.im", page.path=="/img", origin.path=="/img" { completionHandler([upload]); return }
             if source=="cli.im" || source=="console.cli.im" {
                 let tr = LiveLanguage.current
-                let alert=NSAlert();alert.messageText=tr("上传当前群的二维码？")
-                alert.addButton(withTitle:tr("使用当前群码"));alert.addButton(withTitle:tr("选择其他图片…"));alert.addButton(withTitle:tr("取消"))
+                let alert=NSAlert();alert.messageText=tr("上传当前选中的二维码？")
+                alert.addButton(withTitle:tr("使用当前二维码"));alert.addButton(withTitle:tr("选择其他图片…"));alert.addButton(withTitle:tr("取消"))
                 switch alert.runModal() {
                 case .alertFirstButtonReturn: completionHandler([upload]);return
                 case .alertSecondButtonReturn: break
@@ -188,7 +188,7 @@ struct DomesticPublishing:View{
     var body:some View{
         VStack(spacing:0){
             HStack {
-                Text(tr(initial == CaoLiao.manage ? "更换群码" : "发布群码")).font(.headline)
+                Text(tr(initial == CaoLiao.manage ? "编辑页面二维码" : "发布二维码")).font(.headline)
                 Spacer()
                 Button(tr(showWebsite ? "收起网页" : "显示草料")) { showWebsite.toggle() }
                     .disabled(needsLogin)
@@ -201,7 +201,7 @@ struct DomesticPublishing:View{
                 do {
                     let value=try PosterCapture.publicCode(Data(contentsOf:url))
                     Task {await match(value)}
-                } catch {status="可用「导入海报码」选择草料下载的二维码图片。"}
+                } catch {status="可用「导入固定二维码」选择草料下载的二维码图片。"}
             }
             .accessibilityHidden(!websiteVisible)
             .allowsHitTesting(websiteVisible)
@@ -219,14 +219,14 @@ struct DomesticPublishing:View{
             if showImport{
                 HStack {
                     TextField(tr("草料公开扫码链接"),text:$raw)
-                    Button(tr("读取海报码图片…")){do{if let v=try Importer.file(){raw=v}}catch{status=error.localizedDescription}}
+                    Button(tr("选择固定二维码截图")){do{if let v=try Importer.file(){raw=v}}catch{status=error.localizedDescription}}
                     Button(tr("保存")){Task {await match(raw,report:true)}}.disabled(raw.isEmpty)
                 }.padding(.horizontal,12).padding(.top,8)
             }
             HStack{
                 if websiteVisible { Text(tr(status)).font(.callout).foregroundStyle(.secondary) }
                 Spacer()
-                if existingPoster == nil && !showImport{Button(tr("导入海报码…")){showImport=true}}
+                if existingPoster == nil && !showImport{Button(tr("导入固定二维码…")){showImport=true}}
                 if initial == CaoLiao.manage {
                     if failed {Button(tr("重试")){failed=false;attempt+=1}}
 
@@ -243,7 +243,7 @@ struct DomesticPublishing:View{
             }
             defer {monitor.cancel()}
             if initial == CaoLiao.manage {
-                guard let existingPoster,let previousTarget else {status="缺少原固定码。";failed=true;return}
+                guard let existingPoster,let previousTarget else {status="缺少原固定二维码。";failed=true;return}
                 do {
                     try await PosterUpdate.run(web:web,poster:existingPoster,previous:previousTarget,group:group,upload:upload,status:{status=$0})
                     try Task.checkCancellation()
@@ -296,7 +296,7 @@ struct DomesticPublishing:View{
             let target=try await PosterCapture.publishedTarget(validated)
             guard !Task.isCancelled, isVisible else{return}
             guard target == group.target else{
-                if report {status="草料页面尚未显示这张新群码，请先在草料保存。"}
+                if report {status="草料页面尚未显示新的二维码，请先在草料保存。"}
                 return
             }
             try attach(validated)
@@ -329,7 +329,7 @@ struct DomesticPublishing:View{
         guard Date().timeIntervalSince(lastCheck)>5 else{return}
         lastCheck=Date()
         guard let code=await CaoLiao.visiblePoster(in:web) else{return}
-        if !waitingForResult {waitingForResult=true;status="正在核对群码…"}
+        if !waitingForResult {waitingForResult=true;status="正在核对页面二维码…"}
         await match(code)
     }
 

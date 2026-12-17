@@ -4,7 +4,7 @@
 
 ## 简体中文
 
-活码台让你换掉海报里的邀请链接，保留印好的二维码。比如微信群码快到期时，从微信获取一张新截图，在 Mac 上替换。下次有人扫海报上的固定码，就会看到新的群码。
+活码台让你只印一次二维码。比如活动报名网址变了，在 App 里换一张二维码截图。访客扫描原来的固定二维码，就能在网页上看到新的报名二维码。
 
 ### 安装与设置
 
@@ -19,26 +19,26 @@
 ### 第一次发布
 
 1. 在左侧选择「草料」或「Cloudflare」。
-2. 按 **⌘N**，输入群名称，选择微信群码截图，点「保存草稿」。
+2. 按 **⌘N**，输入二维码名称，点「选择二维码截图」或「粘贴截图或链接」，然后点「保存草稿」。支持包含 HTTP 或 HTTPS 网页链接的二维码。
 3. 选中草稿，按下表完成发布。
-4. 点「保存二维码」，用手机扫码确认显示的是目标群，再把固定码放到海报上。
+4. 点「保存固定二维码」。扫描保存的图片，确认网页上显示的是你选的二维码，再把固定二维码印到海报上。
 
 | 服务 | 操作 |
 | --- | --- |
-| 草料 | 点「草料账号」，用微信登录。看到「已登录」后点「发布二维码」。已有对应的草料海报码时，可点「导入固定码」。 |
+| 草料 | 点「草料账号」→「登录草料」。看到「已登录」后点「发布二维码」。已有对应的草料固定二维码时，可点「导入固定二维码」。 |
 | Cloudflare | 点「开通并发布」，在浏览器授权。已有兼容服务时，展开「已有自己的服务」，输入服务网址和管理密码。 |
 
 简体中文界面提供两种服务。切换到其他语言后，只显示 Cloudflare 的记录和本机草稿。切回中文即可恢复之前的服务选择。切换语言不会迁移、删除或发布已有记录。
 
 ### 换图与核对
 
-选中**原来的群**，点「更换群码」，选择新的微信截图，再点「更新群码」。扫之前保存的固定码，或点「核对固定码」。Cloudflare 会在保存后自动核对。网络中断时可点「重新核对」。
+选中已发布的记录，点「编辑页面二维码」→「选择二维码截图」。检查「二维码指向的网页」，再点「更新页面二维码」。用原来的固定二维码扫码，或点「核对页面二维码」。Cloudflare 发布后会自动核对。网络中断时可点「重新核对」。
 
 草料换图需要保持登录。如果自动操作中断，点「显示草料」查看当前步骤。若提示记录已被修改，请先读取最新内容，再决定是否换图。
 
 ### 删除与服务更新
 
-点「选择」，勾选项目，点「删除」并确认。删除已发布的活码会让分享出去的固定码失效。使用草料时，可在草料后台确认删除，再由活码台核对原网址，也可使用具有「完全」权限的草料个人 API Key。
+点「选择」，勾选项目，点「删除」并确认。删除已发布的记录会让分享出去的固定二维码失效。使用草料时，可在草料后台确认删除，再由活码台核对原网址，也可使用具有「完全」权限的草料个人 API Key。
 
 如果用这台 Mac 开通过 Cloudflare 服务，在侧栏底部点「Cloudflare 连接」，再点「登录 Cloudflare 并更新服务」。更新沿用原网址和数据库。自行部署的服务由管理员更新。新版服务会在写入时检查记录版本，防止一次较早的编辑覆盖后来的修改。扫码页的默认提示会跟随访客浏览器的语言，已填写的自定义文案会保留。
 
@@ -62,7 +62,7 @@ open "build/活码台.app"
 
 ### 反馈与许可
 
-使用问题和功能建议可提交到 [Issues](https://github.com/Lim3277777/LiveQR/issues)。参与开发前请阅读[贡献指南](CONTRIBUTING.md)和[行为准则](CODE_OF_CONDUCT.md)。涉及群邀请或账号安全的问题，请按[安全报告流程](SECURITY.md)私下反馈。公开截图请遮住二维码和账号信息。
+使用问题和功能建议可提交到 [Issues](https://github.com/Lim3277777/LiveQR/issues)。参与开发前请阅读[贡献指南](CONTRIBUTING.md)和[行为准则](CODE_OF_CONDUCT.md)。涉及私密链接或账号安全的问题，请按[安全报告流程](SECURITY.md)私下反馈。公开截图请遮住二维码和账号信息。
 
 活码台是独立客户端，采用 [Apache License 2.0](LICENSE)。网页部分基于 [xxnuo/serverless-qrcode-hub](https://github.com/xxnuo/serverless-qrcode-hub)，改动与第三方组件见 [NOTICE](NOTICE)。
 
@@ -70,7 +70,7 @@ open "build/活码台.app"
 
 [简体中文](#简体中文) · [Download for Mac](https://github.com/Lim3277777/LiveQR/releases/latest)
 
-LiveQR lets you **update a QR code without reprinting your poster**. Print the permanent code once. When someone scans it, a page opens with the latest QR code you published. Replace the source image whenever its link changes.
+LiveQR lets you **update a QR code without reprinting your poster**. Print the fixed QR code once. When someone scans it, a page opens with the latest QR code you published. Replace the source image whenever its link changes.
 
 ### Install and personalize
 
@@ -84,10 +84,10 @@ On macOS 26 and later, keep **Match Finder** to sync the desktop alias, Finder, 
 
 ### Publish your first QR code
 
-1. Press **⌘N**, enter a name, and choose an image of a QR code containing an HTTP or HTTPS link.
+1. Press **⌘N**, enter a name, and click **Choose QR Code Screenshot** or **Paste Screenshot or Link**. The QR code must contain an HTTP or HTTPS link.
 2. Click **Save Draft** and select the draft in the sidebar.
 3. Choose **Set Up and Publish**. Sign in to Cloudflare in your browser. If you already have a compatible service, expand **Use an existing service** and enter its URL and admin password.
-4. Click **Save QR Code**. Scan the saved code with your phone to check the result before printing.
+4. Click **Save Fixed QR Code**. Scan the saved code with your phone to check the result before printing.
 
 | What you keep | What you can change |
 | --- | --- |
@@ -97,7 +97,7 @@ The English interface uses Cloudflare directly. Simplified Chinese also offers a
 
 ### Replace and verify a code
 
-Select **the existing code**, click **Replace Code**, choose a new image, and click **Update Code**. LiveQR checks the public page after saving. If the connection drops, click **Try Again**. To see what a visitor sees, scan the code you printed earlier.
+Select **the existing code**, click **Edit QR Code on Page**, choose a new screenshot, check **QR code destination**, and click **Update QR Code on Page**. LiveQR checks the public page after saving. If the connection drops, click **Try Again**. To see what a visitor sees, scan the code you printed earlier.
 
 If another person edited the same code, reconnect to load the latest version before deciding what to change.
 

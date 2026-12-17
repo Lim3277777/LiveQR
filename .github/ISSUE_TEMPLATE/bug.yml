@@ -5,7 +5,7 @@ body:
     id: environment
     attributes:
       label: 使用环境
-      placeholder: macOS 版本、活码台版本、国内或国外
+      placeholder: macOS 版本、活码台版本、界面语言、发布服务
     validations:
       required: true
   - type: textarea

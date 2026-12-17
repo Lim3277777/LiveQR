@@ -107,7 +107,7 @@ if (phase==="upload") {
     const supply = input => {
         const bytes=Uint8Array.from(atob(png),c=>c.charCodeAt(0));
         const transfer=new DataTransfer();
-        transfer.items.add(new File([bytes],"微信群码.png",{type:"image/png"}));
+        transfer.items.add(new File([bytes],"二维码.png",{type:"image/png"}));
         input.files=transfer.files;
         input.dispatchEvent(new Event("change",{bubbles:true}));
     };

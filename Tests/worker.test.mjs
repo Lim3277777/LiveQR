@@ -178,3 +178,26 @@ test('public pages localize default text and preserve the QR image and author te
     assert.match(await expired.text(), /Link abgelaufen/);
   } finally { site.sqlite.close(); }
 });
+
+test('fixed paths survive a rejected edit, a replacement, then a verified deletion', async () => {
+  const site = service();
+  try {
+    await site.login();
+    const item = {path:'example',target:'https://example.org/first',isWechat:true,qrCodeData:'image-a'};
+    for (const target of ['https://example.org/a b','https://user:pass@example.org/','https://example.org:99999','file:///a','plain text']) {
+      assert.equal((await site.request('/api/mapping','POST',{...item,target})).status,400);
+    }
+    const created = await (await site.request('/api/mapping','POST',item)).json();
+    const update = changes => site.request('/api/mapping','PUT',{
+      ...item,originalPath:item.path,expectedUpdatedAt:created.updatedAt,...changes
+    });
+    assert.equal((await update({path:'renamed'})).status,400);
+    const saved = await (await update({target:'https://example.org/second',qrCodeData:'image-b'})).json();
+    const html = await (await site.request('/example')).text();
+    assert.match(html,/src="image-b"/);
+    assert.doesNotMatch(html,/image-a/);
+    const remove = await site.request('/api/mapping','DELETE',{path:item.path,expectedUpdatedAt:saved.updatedAt});
+    assert.equal(remove.status,200);
+    assert.equal((await site.request('/example')).status,404);
+  } finally { site.sqlite.close(); }
+});

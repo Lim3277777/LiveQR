@@ -25,9 +25,9 @@ function readCatalog(language) {
 
 test('Cloudflare-only languages have matching, unique entries and safe format arguments', () => {
   const english = readCatalog('en');
-  assert.equal(english.get('新建群活码'), 'New QR Code');
-  assert.equal(english.get('添加微信群二维码'), 'Add a QR Code');
-  for (const required of ['外观与语言','Dock 图标','与访达一致','跟随应用','系统图标设置…','跟随系统','深色','浅色','语言','删除「%@」？','删除选中的 %ld 个二维码？','开通并发布…','核对固定码']) {
+  assert.equal(english.get('新建固定二维码'), 'New Fixed QR Code');
+  assert.equal(english.get('添加二维码'), 'Add a QR Code');
+  for (const required of ['外观与语言','Dock 图标','与访达一致','跟随应用','系统图标设置…','跟随系统','深色','浅色','语言','删除「%@」？','删除选中的 %ld 个二维码？','开通并发布…','核对页面二维码']) {
     assert.ok(english.has(required), required);
   }
   for (const language of languages.slice(1)) {
@@ -47,4 +47,23 @@ test('both README entry points work and the English guide uses the public QR int
     assert.match(guide, /xxnuo\/serverless-qrcode-hub/);
   }
   assert.doesNotMatch(english, /WeChat|CaoLiao/i);
+});
+
+test('all seven interfaces distinguish the source, shared image and draft', () => {
+  const actions = ['选择二维码截图','粘贴截图或链接','保存固定二维码…','编辑页面二维码…',
+    '二维码指向的网页','更新页面二维码','编辑草稿…','保存草稿','复制固定链接','核对页面二维码'];
+  for (const lang of languages) {
+    const catalog = readCatalog(lang);
+    for (const key of actions) assert.ok(catalog.has(key), lang + ': ' + key);
+    assert.equal(new Set(actions.map(key => catalog.get(key))).size, actions.length);
+    for (const key of catalog.keys()) assert.doesNotMatch(key, /微信群|群码|取码|群邀请|群名称/);
+    const source = ['Core.swift','Publish.swift','Resources/publish.mjs','Resources/Web/index.js'].map(file).join('\n');
+    for (const match of source.matchAll(/(?:Problem|AppError|step|Error)\(["']([^"']*\p{Script=Han}[^"']*)["']/gu)) {
+      assert.ok(catalog.has(match[1]), lang + ': ' + match[1]);
+    }
+  }
+  for (const name of ['App.swift','Core.swift','Domestic.swift','PosterUpdate.swift',
+    'Resources/Web/dist/admin.html','Resources/Web/index.js','Resources/update-poster.js','README.md','build.sh']) {
+    assert.doesNotMatch(file(name), /微信|群码|群活码|群名称|群邀请|取码|weixin\.qq\.com/);
+  }
 });

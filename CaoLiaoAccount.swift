@@ -123,7 +123,7 @@ struct CaoLiaoAccountSheet:View {
                     } else if account.state == .offline {
                         Button(tr("重新检查")){ Task { refreshing=true; await account.refresh(); refreshing=false } }
                     } else {
-                        Button(tr("微信登录")){signIn=true}.buttonStyle(LiveAction(primary:true))
+                        Button(tr("登录草料")){signIn=true}.buttonStyle(LiveAction(primary:true))
                     }
                 }.padding(.horizontal,20).frame(width:448,height:245)
             }

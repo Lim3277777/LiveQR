@@ -207,8 +207,8 @@ function assertValidTarget(target) {
   } catch {
     throw new AppError('目标 URL 不合法');
   }
-  if (parsed.username || parsed.password || !['http:', 'https:'].includes(parsed.protocol)) {
-    throw new AppError('目标 URL 仅支持 http 或 https');
+  if (parsed.username || parsed.password || !/^https?:\/\/[^/]/i.test(target) || /[\s\\]/.test(target) || parsed.port === '0') {
+    throw new AppError('请使用不含账号和密码的 HTTP 或 HTTPS 网页链接');
   }
 }
 
@@ -329,7 +329,7 @@ function normalizeMappingPayload(payload, options = {}) {
   assertValidTarget(target);
 
   if (isWechat && !qrCodeData) {
-    throw new AppError('微信二维码必须提供原始二维码数据');
+    throw new AppError('请提供原始二维码图片');
   }
 
   const normalized = {
@@ -590,7 +590,7 @@ async function updateMapping(db, payload) {
   const expected = expectedVersion(payload);
   const current = await getMappingByPath(db, originalPath);
   if (expected !== null && expected !== current?.updatedAt) throw staleMapping();
-  if (!current) throw new AppError('映射不存在', 404, 'NOT_FOUND');
+  if (!current) throw new AppError('找不到此二维码或短链接', 404, 'NOT_FOUND');
   // Two saves in the same millisecond still need distinct versions.
   const timestamp = new Date(Date.now());
   const nextVersion = new Date(Date.parse(current.updatedAt) + 1);
@@ -604,9 +604,12 @@ async function updateMapping(db, payload) {
 
   const retainImage = !Object.hasOwn(payload, 'qrCodeData') && normalizeBoolean(payload.isWechat, false);
   if (retainImage && current.target !== String(payload.target || '').trim()) {
-    throw new AppError('更换群链接时请选择对应的新二维码');
+    throw new AppError('更换链接时请选择对应的新二维码');
   }
   const mapping = normalizeMappingPayload(retainImage ? {...payload, qrCodeData:current.qrCodeData} : payload);
+  if (current.isWechat && mapping.path !== originalPath) {
+    throw new AppError('为保留已分享的固定二维码，不能修改原链接路径');
+  }
   if (mapping.path !== originalPath) await ensurePathAvailable(db, mapping.path, originalPath);
 
   const row = await db.prepare(`
@@ -644,7 +647,7 @@ async function deleteMapping(db, payload) {
   const row = await db.prepare('DELETE FROM mappings WHERE path = ? AND (? IS NULL OR updated_at = ?) RETURNING *')
     .bind(normalizedPath, expected, expected).first();
   if (!row && expected !== null) throw staleMapping();
-  if (!row) throw new AppError('映射不存在', 404, 'NOT_FOUND');
+  if (!row) throw new AppError('找不到此二维码或短链接', 404, 'NOT_FOUND');
   return serializeMapping(row);
 }
 
@@ -1043,7 +1046,7 @@ async function handleApi(request, env, ctx, url, path) {
         }
         const mapping = await getMappingByPath(db, mappingPath);
         if (!mapping) {
-          throw new AppError('映射不存在', 404, 'NOT_FOUND');
+          throw new AppError('找不到此二维码或短链接', 404, 'NOT_FOUND');
         }
         return json(mapping);
       }

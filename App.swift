@@ -65,7 +65,7 @@ private enum Panel: Identifiable {
         }
             .defaultSize(width:880,height:560)
             .commands { CommandGroup(replacing:.newItem) {
-                Button(language("新建群活码")) { NotificationCenter.default.post(name:.init("newGroupCode"),object:nil) }
+                Button(language("新建固定二维码")) { NotificationCenter.default.post(name:.init("newGroupCode"),object:nil) }
                     .keyboardShortcut("n")
             } }
     }
@@ -85,8 +85,9 @@ private struct LibraryView: View {
     private var watchPosters: Bool { region == "国内" && cn.items.contains { $0.poster == nil } }
     @State private var selection: Choice?
     private var overseasDrafts:[GroupCode] {
-        guard language.offersCaoLiao else { return lib.drafts }
-        var result=lib.drafts
+        let published = Set(lib.online.map(\.path))
+        var result = lib.drafts.filter { !published.contains($0.path) }
+        guard language.offersCaoLiao else { return result }
         var ids=Set((result+lib.online).map(\.path))
         let hidden = excluded(overseasExcluded)
         for record in cn.items where !hidden.contains(record.group.path) && ids.insert(record.group.path).inserted {result.append(record.group)}
@@ -178,7 +179,7 @@ private struct LibraryView: View {
             .safeAreaInset(edge:.top) {
                 if language.offersCaoLiao { ProviderPicker(selection: regionPicker) }
             }
-            .navigationTitle(tr("群活码"))
+            .navigationTitle(tr("固定二维码"))
             .safeAreaInset(edge:.bottom) {
                 let domestic = region == "国内"
                 Button {
@@ -198,16 +199,18 @@ private struct LibraryView: View {
         } detail: {
             Group {
                 if let g = current, let s = detailChoice {
-                    if region == "国内" { domesticDetail(g) } else { detail(g, online:s.online).id(s) }
+                    ScrollView(.vertical) {
+                        if region == "国内" { domesticDetail(g) } else { detail(g, online:s.online).id(s) }
+                    }.scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(.center)
                 } else if selecting {
                     Text(checked.isEmpty ? tr("选择二维码") : tr.format("已选 %ld 项", checked.count))
                         .foregroundStyle(.secondary)
                 } else {
                     VStack(spacing:16) {
                         BrandMark().frame(width:104,height:104).shadow(color:.black.opacity(0.08), radius:9,y:4)
-                        Text(tr("添加微信群二维码")).font(.title2.weight(.semibold))
+                        Text(tr("添加二维码")).font(.title2.weight(.semibold))
                         Button { importingNewImage = true } label: {
-                            Label(tr("选择群码截图…"), systemImage:"photo")
+                            Label(tr("选择二维码截图"), systemImage:"photo")
                         }.buttonStyle(LiveAction(primary:true, large:true)).padding(.top,4)
                     }.padding(36).frame(maxWidth:.infinity,maxHeight:.infinity)
                 }
@@ -220,7 +223,7 @@ private struct LibraryView: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selecting)
             .overlay { if hover { RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary,style:StrokeStyle(lineWidth:3,dash:[7])).padding(10).allowsHitTesting(false) } }
             .onDrop(of:[UTType.fileURL, .image], isTargeted:$hover) { providers in
-                guard !busy, panel == nil, let p = providers.first else { return false }
+                guard !busy, panel == nil, !confirmDeletion, let p = providers.first else { return false }
                 importDrop(p); return true
             }
             .toolbar {
@@ -240,7 +243,7 @@ private struct LibraryView: View {
                 } else {
                     Button { panel = .edit(nil,false,"") } label: {
                         Image(systemName:"plus").frame(width:22,height:22).liveHover(strength:0.1)
-                    }.help(tr("新建群活码（⌘N）")).accessibilityLabel(tr("新建群活码")).accessibilityIdentifier("newCode")
+                    }.help(tr("新建固定二维码（⌘N）")).accessibilityLabel(tr("新建固定二维码")).accessibilityIdentifier("newCode")
                 }
             }
         }
@@ -255,14 +258,14 @@ private struct LibraryView: View {
         }
         .sheet(item:$panel,content:sheetContent)
         .alert(tr("活码台"), isPresented:Binding(get:{lib.problem != nil},set:{if !$0 { lib.problem = nil }})) { Button(tr("好"), role:.cancel) {} } message:{ Text(tr(lib.problem ?? "")) }
-        .alert(deletion.count == 1 ? tr.format("删除「%@」？", deletion.first?.group.name ?? "") : tr.format("删除选中的 %ld 个二维码？", deletion.count),
+        .alert(deletion.count == 1 ? tr.format("删除「%@」？", deletion.first.map { $0.group.name.isEmpty ? $0.group.path : $0.group.name } ?? "") : tr.format("删除选中的 %ld 个二维码？", deletion.count),
                isPresented:$confirmDeletion) {
             Button(tr("取消"),role:.cancel) {}
             Button(tr("删除"),role:.destructive) { remove(deletion) }
         } message: {
             let published = deletion.contains { $0.poster != nil || $0.choice.online }
-            let names=deletion.count>1 ? deletion.map { $0.group.name }.joined(separator:tr == .english ? ", " : "、")+"\n" : ""
-            Text(names + tr(published ? "已分享的固定码将失效。" : "所选草稿将从这台 Mac 删除。"))
+            let names=deletion.count>1 ? deletion.map { $0.group.name.isEmpty ? $0.group.path : $0.group.name }.joined(separator:[.chinese,.japanese].contains(tr) ? "、" : ", ")+"\n" : ""
+            Text(names + tr(published ? "删除后，已分享的固定二维码将失效。" : "所选草稿将从这台 Mac 删除。"))
         }
     }
     var body:some View {
@@ -277,7 +280,7 @@ private struct LibraryView: View {
                         do {
                             let target=try await PosterCapture.publishedTarget(code)
                             let matches=cn.items.filter{$0.group.target==target}
-                            guard matches.count==1,let group=matches.first?.group else {throw Problem("请在对应的群详情中选择「导入固定码」。")}
+                            guard matches.count==1,let group=matches.first?.group else {throw Problem("请选中对应的草稿，再点「导入固定二维码」。")}
                             try cn.save(group,poster:code)
                             checked.removeAll(); selecting=false; savedRegion="国内";selection=Choice(path:group.path,online:false)
                         } catch {lib.problem=error.localizedDescription}
@@ -287,7 +290,7 @@ private struct LibraryView: View {
             catch { lib.problem = error.localizedDescription }
         }
         .onReceive(NotificationCenter.default.publisher(for:.init("newGroupCode"))) { _ in
-            if panel == nil && !busy { panel = .edit(nil,false,"") }
+            if panel == nil && !busy && !confirmDeletion && !importingNewImage { panel = .edit(nil,false,"") }
         }
         .task(id:watchPosters) {
             guard watchPosters else { return }
@@ -331,7 +334,7 @@ private struct LibraryView: View {
                 guard !Task.isCancelled, region == "国外", lib.hub == nil else { return }
                 lib.hub = h; lib.online = groups
                 restoreChoice()
-            } catch { if !Task.isCancelled && region == "国外" { notice = "暂时无法连接固定网址" } }
+            } catch { if !Task.isCancelled && region == "国外" { notice = "暂时无法连接 Cloudflare 服务" } }
         }
         .onChange(of:selection) { _,_ in notice = "" }
     }
@@ -341,7 +344,7 @@ private struct LibraryView: View {
                 let selected = current
                 let published = selected.flatMap { cn.record($0.path)?.poster } != nil
                 CaoLiaoAccountSheet(account: account, groupName: selected?.name,
-                                    actionTitle: tr(selected == nil ? "新建群活码" : (published ? "更换群码…" : "发布二维码…"))) {
+                                    actionTitle: tr(selected == nil ? "新建固定二维码" : (published ? "编辑页面二维码…" : "发布二维码…"))) {
                     if let selected, !published { openDomestic(selected, CaoLiao.create) }
                     else { panel = .edit(selected, false, "") }
                 }
@@ -358,22 +361,25 @@ private struct LibraryView: View {
                     }
             case .connect: ConnectSheet { hub, entries in
                 lib.hub = hub; lib.online = entries
-                if selection == nil, let g = entries.first { selection = Choice(path:g.path, online:true) }
+                checked.removeAll(); selecting=false; restoreChoice()
                 panel = nil
-                if let draft = pendingPublish { pendingPublish=nil; publish(draft) }
+                if let draft = pendingPublish {
+                    pendingPublish=nil
+                    if entries.contains(where: { $0.path == draft.path }) {
+                        selection=Choice(path:draft.path,online:true)
+                        notice="此二维码已发布"
+                    } else { publish(draft) }
+                }
             }
             case let .edit(old, online, seed):
                 Editor(old:old, seed:seed, online:online || (region == "国内" && old.flatMap { cn.record($0.path)?.poster } != nil)) { entry in
                     if region == "国内" {
-                        if let old, entry.target != old.target {
-                            guard let url = URL(string:entry.target), url.host?.lowercased() == "weixin.qq.com",
-                                  ["g","g2"].contains(url.pathComponents.dropFirst().first ?? "") else {
-                                throw Problem("请选择微信「群二维码」截图。")
+                        if let old, entry.target != old.target, let poster = cn.record(old.path)?.poster {
+                            if let key = try? CaoLiao.posterIdentity(entry.target), key == (try CaoLiao.posterIdentity(poster)) {
+                                throw Problem("请选择要显示在页面上的二维码截图，不能使用固定二维码本身。")
                             }
-                            if cn.record(old.path)?.poster != nil {
-                                panel = try domesticPanel(entry, CaoLiao.manage)
-                                return
-                            }
+                            panel = try domesticPanel(entry, CaoLiao.manage)
+                            return
                         }
                         try cn.save(entry)
                     } else if online {
@@ -382,7 +388,7 @@ private struct LibraryView: View {
                         lib.online = lib.online.map { $0.path == saved.path ? saved : $0 }
                         verify(entry, path:entry.path, hub:hub)
                     } else { try lib.saveDraft(entry) }
-                    selection = Choice(path:entry.path,online:online); panel = nil
+                    selection = Choice(path:entry.path,online:online); checked.removeAll(); selecting=false; panel = nil
                 }
             }
         }
@@ -404,23 +410,23 @@ private struct LibraryView: View {
                 for item in choices {
                     let choice = item.choice
                     guard deletionItem(choice) == item else {
-                        throw Problem("所选活码已改变，请重新确认删除。")
+                        throw Problem("所选二维码已改变，请重新确认删除。")
                     }
                     if item.domestic {
                         if let poster=item.poster {
                             try cn.checkOwnership(poster, for:choice.path)
                             try await DomesticRemoval.delete(poster:poster, name:item.group.name)
-                            guard deletionItem(choice) == item else {throw Problem("所选活码已改变。")}
+                            guard deletionItem(choice) == item else {throw Problem("所选二维码已改变。")}
                             UserDefaults.standard.removeObject(forKey:"editor:"+poster)
                         }
                         try cn.remove(choice.path)
                         domesticExcluded = try JSONEncoder().encode(excluded(domesticExcluded).union([choice.path]))
                     } else {
                         if choice.online {
-                            guard let hub=lib.hub else { throw Problem("请连接国外服务。") }
+                            guard let hub=lib.hub else { throw Problem("请先连接 Cloudflare 服务。") }
                             try await hub.delete(item.group)
                             lib.online = try await hub.groups()
-                            guard !lib.online.contains(where:{$0.path==choice.path}) else { throw Problem("固定码仍在使用。") }
+                            guard !lib.online.contains(where:{$0.path==choice.path}) else { throw Problem("固定二维码仍可使用，请重新核对。") }
                         } else if lib.drafts.contains(where:{$0.path==choice.path}) {
                             try lib.store(lib.drafts.filter{$0.path != choice.path})
                         }
@@ -442,10 +448,10 @@ private struct LibraryView: View {
                 defer { busy=false }
                 do {
                     guard try await PosterCapture.publishedTarget(poster) == group.target else {
-                        throw Problem("这个固定码里的群邀请与所选群不一致。")
+                        throw Problem("页面上的二维码与所选草稿的链接不一致。")
                     }
                     guard domesticGroups.first(where: { $0.path == group.path }) == group else {
-                        throw Problem("群记录已变化，请重新导入。")
+                        throw Problem("二维码记录已变化，请重新导入。")
                     }
                     try cn.save(group,poster:poster)
                     notice = "固定二维码已保存"
@@ -458,16 +464,16 @@ private struct LibraryView: View {
     }
     private func domesticPanel(_ g:GroupCode, _ url:URL) throws -> Panel {
         if url == CaoLiao.create {
-            guard cn.record(g.path)?.poster == nil else { throw Problem("这个群已发布，请打开原固定码。") }
+            guard cn.record(g.path)?.poster == nil else { throw Problem("此二维码已发布，请打开原固定链接。") }
             try cn.save(g)
         } else {
-            guard let poster = cn.record(g.path)?.poster else { throw Problem("找不到原固定码。") }
+            guard let poster = cn.record(g.path)?.poster else { throw Problem("找不到原固定二维码。") }
             try cn.checkOwnership(poster, for:g.path)
         }
         let dir=FileManager.default.temporaryDirectory.appendingPathComponent("LiveQR-Uploads").appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         let name=g.name.components(separatedBy: CharacterSet(charactersIn:"/:").union(.controlCharacters)).joined(separator:"-")
-        let file=dir.appendingPathComponent(String(name.prefix(80)) + tr("-群码.png"))
+        let file=dir.appendingPathComponent(String(name.prefix(80)) + tr("-二维码.png"))
         do { try QR.png(g.target).write(to:file,options:.atomic) }
         catch {
             try? FileManager.default.removeItem(at:dir)
@@ -481,21 +487,21 @@ private struct LibraryView: View {
             detailHeader(g, url:poster)
             LiveActions {
                 if let poster {
-                    publishedActions(poster, name:g.name+tr("-国内"))
+                    publishedActions(poster, name:g.name+tr("-草料"))
                 } else {
                     Button(tr("发布二维码…")){openDomestic(g,CaoLiao.create)}.buttonStyle(LiveAction(primary:true))
-                    Button(tr("导入固定码…")){importDomesticPoster(g)}
+                    Button(tr("导入固定二维码…")){importDomesticPoster(g)}
                 }
-                Button(tr("更换群码…")){panel = .edit(g,false,"")}
+                Button(tr(poster == nil ? "编辑草稿…" : "编辑页面二维码…")){panel = .edit(g,false,"")}
             }
             if let poster {
                 verification(g, url:poster) {
                     runCheck(g, url:poster) {
                         guard let target = try await PosterCapture.publishedTarget(poster.absoluteString) else {
-                            throw Problem("无法从草料页面读取群码。")
+                            throw Problem("无法识别草料页面上的二维码。")
                         }
                         guard target == g.target else {
-                            throw Problem("固定码显示的群邀请与本机记录不一致。")
+                            throw Problem("页面上的二维码与本机保存的链接不一致。")
                         }
                     }
                 }
@@ -517,11 +523,11 @@ private struct LibraryView: View {
         }
     }
     @ViewBuilder private func publishedActions(_ url:URL, name:String) -> some View {
-        Button(tr("保存二维码…")) { export(url, name:name) }.buttonStyle(LiveAction(primary:true))
-        Button(tr("复制链接")) {
+        Button(tr("保存固定二维码…")) { export(url, name:name) }.buttonStyle(LiveAction(primary:true))
+        Button(tr("复制固定链接")) {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(url.absoluteString,forType:.string)
-            notice = "链接已复制"
+            notice = "固定链接已复制"
         }
     }
     @ViewBuilder private func rows(_ groups:[GroupCode], online:Bool) -> some View {
@@ -536,7 +542,7 @@ private struct LibraryView: View {
                     Label {
                         Text(g.name.isEmpty ? g.path : g.name).lineLimit(1)
                     } icon: {
-                        Image(systemName:language.offersCaoLiao ? "person.2" : "qrcode").foregroundStyle(.secondary)
+                        Image(systemName:"qrcode").foregroundStyle(.secondary)
                     }
                 }
             }.tag(key)
@@ -547,10 +553,10 @@ private struct LibraryView: View {
         return VStack(spacing:15) {
             detailHeader(g, url:url)
             if let url {
-                if !g.enabled || !g.expiry.isEmpty { Text(!g.enabled ? tr("服务端已停用") : tr.format("服务端截止日期 %@", g.expiry)).font(.caption).foregroundStyle(.orange) }
+                if !g.enabled || !g.expiry.isEmpty { Text(!g.enabled ? tr("此二维码已停用") : tr.format("有效期至 %@", g.expiry)).font(.caption).foregroundStyle(.orange) }
                 LiveActions {
                     publishedActions(url, name:g.name)
-                    Button(tr("更换群码…")) { panel = .edit(g,true,"") }
+                    Button(tr("编辑页面二维码…")) { panel = .edit(g,true,"") }
                 }
                 if let hub = lib.hub {
                     verification(g, url:url) { verify(g, path:g.path, hub:hub) }
@@ -560,7 +566,7 @@ private struct LibraryView: View {
                     Button(tr(lib.hub == nil ? "开通并发布…" : "发布二维码")) {
                         if lib.hub == nil { pendingPublish=g; panel = .connect } else { publish(g) }
                     }.buttonStyle(LiveAction(primary:true))
-                    Button(tr("更换群码…")) { panel = .edit(g,false,"") }
+                    Button(tr("编辑草稿…")) { panel = .edit(g,false,"") }
                 }
             }
             Text(tr(notice)).font(.caption).foregroundStyle(.secondary)
@@ -586,7 +592,7 @@ private struct LibraryView: View {
             }
         } else {
             Button(action:action) {
-                Label(tr("核对固定码"), systemImage:"checkmark.shield").foregroundStyle(.secondary)
+                Label(tr("核对页面二维码"), systemImage:"checkmark.shield").foregroundStyle(.secondary)
             }.buttonStyle(MotionStyle())
         }
     }
@@ -617,17 +623,22 @@ private struct LibraryView: View {
                 lib.online.insert(result,at:0)
                 verify(g, path:g.path, hub:hub)
                 selection = Choice(path:g.path,online:true)
-                try lib.store(lib.drafts.filter { $0.path != g.path })
+                if lib.drafts.contains(where: { $0.path == g.path }) { try lib.store(lib.drafts.filter { $0.path != g.path }) }
             } catch { lib.problem = error.localizedDescription }
         }
     }
     private func export(_ url:URL,name:String) {
-        let p = NSSavePanel(); p.allowedContentTypes = [.png]; p.nameFieldStringValue = (name.isEmpty ? tr("微信群") : name) + tr("-海报码.png")
+        let p = NSSavePanel(); p.allowedContentTypes = [.png]
+        let safeName = name.components(separatedBy: CharacterSet(charactersIn:"/:").union(.controlCharacters)).joined(separator:"-")
+        p.nameFieldStringValue = (safeName.isEmpty ? tr("二维码") : String(safeName.prefix(60))) + tr("-固定二维码.png")
         p.directoryURL = FileManager.default.urls(for:.downloadsDirectory,in:.userDomainMask).first
         guard p.runModal() == .OK, let dest = p.url else { return }
-        do { try QR.png(url.absoluteString).write(to:dest, options:.atomic); notice = "二维码已保存" } catch { lib.problem = error.localizedDescription }
+        do { try QR.png(url.absoluteString).write(to:dest, options:.atomic); notice = "固定二维码已保存" } catch { lib.problem = error.localizedDescription }
     }
-    private func start(_ text:String) { panel = .edit(nil,false,text) }
+    private func start(_ text:String) {
+        guard panel == nil, !busy, !confirmDeletion else { return }
+        panel = .edit(nil,false,text)
+    }
     private func importDrop(_ provider:NSItemProvider) {
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             provider.loadDataRepresentation(forTypeIdentifier:UTType.fileURL.identifier) { data,_ in
@@ -656,7 +667,7 @@ enum Importer {
         return try QR.read(Data(contentsOf:url))
     }
     @MainActor static func file() throws -> String? {
-        let p = NSOpenPanel(); p.allowedContentTypes = [.image]; p.prompt = LiveLanguage.current("识别群码")
+        let p = NSOpenPanel(); p.allowedContentTypes = [.image]; p.title = LiveLanguage.current("选择固定二维码截图"); p.prompt = LiveLanguage.current("读取二维码")
         guard p.runModal() == .OK, let url = p.url else { return nil }
         return try QR.read(Data(contentsOf:url))
     }
@@ -665,7 +676,7 @@ enum Importer {
         if let img = NSImage(pasteboard:pb), let data = img.tiffRepresentation { return try QR.read(data) }
         if let items = pb.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL], let u = items.first { return try QR.read(Data(contentsOf:u)) }
         if let text = pb.string(forType:.string) { return try QR.link(text) }
-        throw Problem("剪贴板里没有群码截图或群链接。")
+        throw Problem("请先复制二维码截图或网页链接。")
     }
 }
 
@@ -687,8 +698,8 @@ private struct Editor: View {
     }
     var body: some View {
         VStack(alignment:.leading, spacing:16) {
-            Text(tr(old == nil ? "新建群活码" : "更换群码")).font(.title2.bold())
-            TextField(tr("群名称"),text:$name).textFieldStyle(.roundedBorder).accessibilityLabel(tr("群名称"))
+            Text(tr(old == nil ? "新建固定二维码" : (online ? "编辑页面二维码" : "编辑草稿"))).font(.title2.bold())
+            TextField(tr("二维码名称"),text:$name).textFieldStyle(.roundedBorder).accessibilityLabel(tr("二维码名称"))
                 .focused($nameFocused)
             HStack(spacing:15) {
                 ZStack {
@@ -698,16 +709,21 @@ private struct Editor: View {
                     } else { BrandMark().frame(width:64,height:64) }
                 }.frame(width:90,height:90)
                 VStack(alignment:.leading,spacing:9) {
-                    Button(tr("选择群码截图…")) { choosingImage = true }.buttonStyle(LiveAction(expanded:true))
-                    Button(tr("从剪贴板粘贴")) { load { try Importer.paste() } }.buttonStyle(LiveAction(expanded:true))
+                    Button(tr("选择二维码截图")) { choosingImage = true }.buttonStyle(LiveAction(expanded:true))
+                    Button(tr("粘贴截图或链接")) { load { try Importer.paste() } }.buttonStyle(LiveAction(expanded:true))
                 }
             }
-            if !target.isEmpty { Text(target).font(.caption).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled) }
+            if !target.isEmpty {
+                VStack(alignment:.leading, spacing:4) {
+                    Text(tr("二维码指向的网页")).font(.caption.weight(.medium))
+                    Text(target).font(.caption).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(target)
+                }
+            }
             if !message.isEmpty { Text(tr(message)).font(.callout).foregroundStyle(.red) }
             Divider()
             HStack {
                 Spacer(); Button(tr("取消")) { dismiss() }.buttonStyle(LiveAction()).keyboardShortcut(.cancelAction)
-                Button(tr(online ? "更新群码" : (old == nil ? "保存草稿" : "保存"))) {
+                Button(tr(online && old?.target != target ? "更新页面二维码" : (old == nil ? "保存草稿" : "保存"))) {
                     busy = true
                     Task { @MainActor in
                         defer { busy = false }
@@ -717,9 +733,9 @@ private struct Editor: View {
                             try await commit(g)
                         } catch { message = error.localizedDescription }
                     }
-                }.buttonStyle(LiveAction(primary:true)).keyboardShortcut(.defaultAction).disabled(target.isEmpty || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                }.buttonStyle(LiveAction(primary:true)).keyboardShortcut(.defaultAction).disabled(target.isEmpty || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || (old?.target == target && old?.name == name.trimmingCharacters(in:.whitespacesAndNewlines)))
             }
-        }.padding(24).frame(width:440).disabled(busy).interactiveDismissDisabled(busy)
+        }.padding(24).frame(width:470).disabled(busy).interactiveDismissDisabled(busy)
         .defaultFocus($nameFocused, true)
         .onAppear { nameFocused = true }
         .fileImporter(isPresented:$choosingImage, allowedContentTypes:[.image]) { result in
@@ -733,7 +749,7 @@ private struct Editor: View {
         defer { nameFocused = true }
         do { if let text = try block() { target = text; message = "" } }
         catch let error as CocoaError where error.code == .userCancelled { return }
-        catch { message = error.localizedDescription }
+        catch { target = ""; message = error.localizedDescription }
     }
 }
 
@@ -749,7 +765,7 @@ private struct ConnectSheet: View {
     @State private var task:Task<Void,Never>?
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
-            HStack(spacing:8) { BrandMark().frame(width:34,height:34); Text(tr("开通固定网址")).font(.title2.bold()) }
+            HStack(spacing:8) { BrandMark().frame(width:34,height:34); Text(tr("连接 Cloudflare 服务")).font(.title2.bold()) }
             if task == nil {
                 DisclosureGroup(tr("已有自己的服务"),isExpanded:$manual) {
                     VStack(spacing:8) {TextField(tr("服务网址"),text:$address); SecureField(tr("管理密码"),text:$password)}

@@ -56,7 +56,7 @@ enum AccessStore {
         process.environment=["HOME":NSHomeDirectory(),"PATH":"/usr/bin:/bin:/usr/sbin:/sbin","LANG":"en_US.UTF-8"]
         try process.run();active=process
         defer { active=nil }
-        var payload = ["instance":id,"password":password,"accountPrompt":LiveLanguage.current("选择存放群活码的 Cloudflare 账号")]
+        var payload = ["instance":id,"password":password,"accountPrompt":LiveLanguage.current("选择用于发布二维码的 Cloudflare 账号")]
         payload["updateURL"] = managedURL
         try input.fileHandleForWriting.write(contentsOf:JSONEncoder().encode(payload))
         try input.fileHandleForWriting.close()

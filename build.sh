@@ -70,15 +70,15 @@ cat > "$dest/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>LiveQR</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleDocumentTypes</key><array><dict>
-<key>CFBundleTypeName</key><string>群二维码图片</string>
+<key>CFBundleTypeName</key><string>二维码图片</string>
 <key>CFBundleTypeRole</key><string>Viewer</string>
 <key>LSHandlerRank</key><string>Alternate</string>
 <key>LSItemContentTypes</key><array><string>public.image</string></array>
 </dict></array>
 <key>CFBundleIconFile</key><string>MonoIcon</string>
-<key>CFBundleShortVersionString</key><string>1.7.2</string>
-<key>CFBundleVersion</key><string>17</string>
-<key>NSDownloadsFolderUsageDescription</key><string>自动识别下载的草料活码，并归入对应的群。</string>
+<key>CFBundleShortVersionString</key><string>1.8.0</string>
+<key>CFBundleVersion</key><string>18</string>
+<key>NSDownloadsFolderUsageDescription</key><string>识别下载的草料固定二维码，关联到对应的草稿。</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSHumanReadableCopyright</key><string>Independent Mac client. Includes xxnuo/serverless-qrcode-hub (Apache-2.0).</string>
